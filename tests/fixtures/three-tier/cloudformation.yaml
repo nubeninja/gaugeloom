@@ -1,0 +1,91 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: three-tier reference architecture (gaugeloom fixture)
+Parameters:
+  VpcId: {Type: "AWS::EC2::VPC::Id"}
+  Subnets: {Type: "List<AWS::EC2::Subnet::Id>"}
+  CertificateArn: {Type: String}
+Resources:
+  WebAlb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: prod-web-alb
+      Type: application
+      Scheme: internet-facing
+      Subnets: !Ref Subnets
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  WebTg:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: prod-web-tg
+      Protocol: HTTP
+      Port: 8080
+      TargetType: ip
+      VpcId: !Ref VpcId
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref WebAlb
+      Port: 443
+      Protocol: HTTPS
+      Certificates: [{CertificateArn: !Ref CertificateArn}]
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref WebTg}]
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: prod-cluster
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  TaskDef:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: prod-web
+      RequiresCompatibilities: [FARGATE]
+      Cpu: "512"
+      Memory: "1024"
+      NetworkMode: awsvpc
+      ContainerDefinitions: [{Name: web, Image: "public.ecr.aws/nginx/nginx:latest", PortMappings: [{ContainerPort: 8080}]}]
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: HttpsListener
+    Properties:
+      ServiceName: prod-web
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: 3
+      TaskDefinition: !Ref TaskDef
+      LoadBalancers: [{ContainerName: web, ContainerPort: 8080, TargetGroupArn: !Ref WebTg}]
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  WebScaling:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Properties:
+      MaxCapacity: 12
+      MinCapacity: 3
+      ResourceId: !Sub "service/${Cluster}/${WebService.Name}"
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+  Db:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: prod-db
+      Engine: postgres
+      DBInstanceClass: db.r6g.large
+      AllocatedStorage: "200"
+      MultiAZ: true
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: prod-web-alerts
+      Tags: [{Key: Environment, Value: prod}, {Key: Team, Value: web}]
+  DbCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: prod-db-cpu
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions: [{Name: DBInstanceIdentifier, Value: !Ref Db}]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold

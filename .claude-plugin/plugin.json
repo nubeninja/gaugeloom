@@ -1,9 +1,26 @@
 {
   "name": "gaugeloom",
-  "version": "0.0.1",
-  "description": "Reads AWS infrastructure as code, asks dynamic discovery questions, and designs CloudWatch, Prometheus and Grafana dashboards and alerts.",
-  "author": { "name": "Parth Mewada" },
-  "repository": "https://github.com/pmewada-nubeninja/gaugeloom",
+  "version": "0.1.0-alpha.1",
+  "description": "Reads AWS infrastructure as code (CloudFormation, CDK, Terraform, OpenTofu), asks only what the code cannot answer, and generates budgeted SLO and CloudWatch alerts, Prometheus rules with YACE, and Grafana dashboards, with a reason and responder action for every alert.",
+  "author": {
+    "name": "Parth Mewada"
+  },
+  "repository": "https://github.com/nubeninja/gaugeloom",
   "license": "Apache-2.0",
-  "keywords": ["observability", "aws", "cloudwatch", "prometheus", "grafana", "terraform", "cloudformation", "cdk", "opentofu"]
+  "keywords": [
+    "observability",
+    "aws",
+    "cloudwatch",
+    "prometheus",
+    "grafana",
+    "terraform",
+    "cloudformation",
+    "cdk",
+    "opentofu",
+    "sre",
+    "slo",
+    "alerting",
+    "yace",
+    "devops"
+  ]
 }

@@ -1,0 +1,1064 @@
+{
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## User journeys (SLOs)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "Place and track orders: error ratio (SLO 99.9%)",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            {
+              "expression": "100*m0",
+              "label": "error ratio %",
+              "id": "rate"
+            }
+          ],
+          [
+            "AWS/ApiGateway",
+            "5XXError",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "Average",
+              "id": "m0",
+              "visible": false
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 300,
+        "annotations": {
+          "horizontal": [
+            {
+              "label": "error budget",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 1,
+      "width": 12,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "Place and track orders: p99 latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApiGateway",
+            "Latency",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60,
+        "annotations": {
+          "horizontal": [
+            {
+              "label": "target",
+              "value": 800
+            }
+          ]
+        }
+      },
+      "x": 12,
+      "y": 1,
+      "width": 12,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 7,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-orders-api (apigw rest api)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-api: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApiGateway",
+            "Count",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "SampleCount"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-api: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApiGateway",
+            "5XXError",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ApiGateway",
+            "4XXError",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "Average"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-api: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApiGateway",
+            "Latency",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "p99"
+            }
+          ],
+          [
+            "AWS/ApiGateway",
+            "IntegrationLatency",
+            "ApiName",
+            "prod-orders-api",
+            "Stage",
+            "v1",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 14,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-orders (dynamodb table)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/DynamoDB",
+            "ConsumedReadCapacityUnits",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/DynamoDB",
+            "ConsumedWriteCapacityUnits",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 15,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SystemErrors\" TableName=\"prod-orders\"', 'Sum', 60)",
+              "id": "s0",
+              "label": "SystemErrors"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 15,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SuccessfulRequestLatency\" TableName=\"prod-orders\"', 'Average', 60)",
+              "id": "s0",
+              "label": "SuccessfulRequestLatency"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 15,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/DynamoDB",
+            "ReadThrottleEvents",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/DynamoDB",
+            "WriteThrottleEvents",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 21,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 27,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-nightly-report (event rule)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Events",
+            "Invocations",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 28,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Events",
+            "FailedInvocations",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 28,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 34,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-create-order (lambda function)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-create-order: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Invocations",
+            "FunctionName",
+            "prod-create-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 35,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-create-order: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Errors",
+            "FunctionName",
+            "prod-create-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 35,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-create-order: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Duration",
+            "FunctionName",
+            "prod-create-order",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 35,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-create-order: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Throttles",
+            "FunctionName",
+            "prod-create-order",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/Lambda",
+            "ConcurrentExecutions",
+            "FunctionName",
+            "prod-create-order",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 41,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 47,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-fulfil-order (lambda function)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-fulfil-order: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Invocations",
+            "FunctionName",
+            "prod-fulfil-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 48,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-fulfil-order: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Errors",
+            "FunctionName",
+            "prod-fulfil-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 48,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-fulfil-order: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Duration",
+            "FunctionName",
+            "prod-fulfil-order",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 48,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-fulfil-order: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Throttles",
+            "FunctionName",
+            "prod-fulfil-order",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/Lambda",
+            "ConcurrentExecutions",
+            "FunctionName",
+            "prod-fulfil-order",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 54,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 60,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-get-order (lambda function)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-get-order: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Invocations",
+            "FunctionName",
+            "prod-get-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 61,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-get-order: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Errors",
+            "FunctionName",
+            "prod-get-order",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 61,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-get-order: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Duration",
+            "FunctionName",
+            "prod-get-order",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 61,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-get-order: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Throttles",
+            "FunctionName",
+            "prod-get-order",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/Lambda",
+            "ConcurrentExecutions",
+            "FunctionName",
+            "prod-get-order",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 67,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 73,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-nightly-report (lambda function)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Invocations",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 74,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Errors",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/Lambda",
+            "AsyncEventsDropped",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 74,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Duration",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 74,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Lambda",
+            "Throttles",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/Lambda",
+            "ConcurrentExecutions",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 80,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 86,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-alerts (sns topic)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-alerts: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsFailed",
+            "TopicName",
+            "prod-alerts",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 87,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 93,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-orders-dlq (sqs queue)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-dlq: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "NumberOfMessagesSent",
+            "QueueName",
+            "prod-orders-dlq",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "NumberOfMessagesDeleted",
+            "QueueName",
+            "prod-orders-dlq",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 94,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-dlq: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "ApproximateAgeOfOldestMessage",
+            "QueueName",
+            "prod-orders-dlq",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 94,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-dlq: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "prod-orders-dlq",
+            {
+              "stat": "Average"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 94,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 100,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### prod-orders-queue (sqs queue)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-queue: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "NumberOfMessagesSent",
+            "QueueName",
+            "prod-orders-queue",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "NumberOfMessagesDeleted",
+            "QueueName",
+            "prod-orders-queue",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 101,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-queue: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "ApproximateAgeOfOldestMessage",
+            "QueueName",
+            "prod-orders-queue",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 101,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders-queue: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "prod-orders-queue",
+            {
+              "stat": "Average"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 101,
+      "width": 8,
+      "height": 6
+    }
+  ]
+}

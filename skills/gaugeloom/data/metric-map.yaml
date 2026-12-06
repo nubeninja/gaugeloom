@@ -1,0 +1,876 @@
+# gaugeloom metric map. Reviewed data: one entry per inventory kind.
+#
+# Every metric name, namespace, dimension set and statistic below was checked against the AWS
+# page in `source` on 2026-12-06. Where the CloudWatch "Recommended alarms" page disagrees
+# with the service's own metrics page, the service page wins and `verified_note` says why
+# (three such conflicts: DynamoDB SystemErrors, ECS Service Connect metrics, SNS SMS metrics).
+#
+# Alarm fields
+#   metric/stat            CloudWatch metric name and statistic (pNN allowed)
+#   period, evaluation_periods, datapoints_to_alarm, comparison: CloudWatch alarm settings
+#   threshold              number, or {rule: ...} computed by scripts/gaugeloom/design.py
+#   class                  symptom (users feel it) | cause (something users will feel later)
+#   imminent               cause alerts that are definite and about to hurt keep their severity
+#   severity               page | ticket at high criticality; policy may lower it
+#   superseded_by_slo      dropped when a journey SLO alert covers the same entry point
+#   rto_bound              evaluation window shrinks to fit inside the RTO answer
+#   aws_recommended        true when the alarm follows the CloudWatch recommended-alarms page
+#   reason / action        why it exists and what the responder does first
+#
+# Dimension sources: name | stage | cluster | lb_of_tg | static:<value> | param:<hint>
+
+sources:
+  recommended: &REC https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
+  lambda: &LAMBDA https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html
+  sqs: &SQS https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html
+  dynamodb: &DDB https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/metrics-dimensions.html
+  rds: &RDS https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html
+  alb: &ALB https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
+  apigw_rest: &APIGW https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html
+  apigw_http: &HTTPAPI https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-metrics.html
+  ec2: &EC2 https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/viewing_metrics_with_cloudwatch.html
+  ecs: &ECS https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html
+  container_insights: &ECSCI https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Container-Insights-metrics-ECS.html
+  eventbridge: &EVENTS https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
+  stepfunctions: &SFN https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cw-metrics.html
+  sns: &SNS https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
+  yace: https://github.com/prometheus-community/yet-another-cloudwatch-exporter
+
+yace:
+  version: v0.68.0
+  naming: "aws_ + lower(namespace without AWS/) + _ + snake(metric) + _ + snake(stat); acronym runs are not split (CPUUtilization -> cpuutilization), a digit before an uppercase letter is split (5XX -> 5_xx), % -> _percent"
+  label_prefix: dimension_
+  verified_example: aws_ec2_cpuutilization_maximum
+  caveat: "Names other than the verified example are derived from the exporter's naming code; check one scrape before relying on the rules."
+
+kinds:
+  lambda_function:
+    namespace: AWS/Lambda
+    dimensions: {FunctionName: name}
+    source: *LAMBDA
+    dashboard:
+      - {metric: Invocations, stat: Sum, signal: traffic}
+      - {metric: Errors, stat: Sum, signal: errors}
+      - {metric: Throttles, stat: Sum, signal: saturation}
+      - {metric: Duration, stat: p99, unit: Milliseconds, signal: latency}
+      - {metric: ConcurrentExecutions, stat: Maximum, signal: saturation}
+      - {metric: AsyncEventsDropped, stat: Sum, signal: errors, applies_when: "invoked_async"}
+    alarms:
+      - id: error_rate
+        title: "{resource}: error rate above threshold"
+        type: ratio
+        metric: Errors
+        stat: Sum
+        denominator: {metric: Invocations, stat: Sum}
+        period: 60
+        evaluation_periods: 3
+        datapoints_to_alarm: 3
+        comparison: GreaterThanThreshold
+        threshold: {rule: error_rate_pct}
+        applies_when: "not behind_api"
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: true
+        verified_note: "AWS recommends Errors (Sum, 60s, 3 of 3) with a situational threshold; a ratio to Invocations keeps the threshold valid as traffic changes."
+        reason: "Failed invocations of a worker or job are failed work; nobody else will notice."
+        action: "Open the function's log group for the error pattern; check the last deploy and downstream throttling."
+        source: *REC
+      - id: throttles
+        superseded_by_caller_slo: true
+        title: "{resource}: invocations throttled"
+        metric: Throttles
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: static, value: 1, why: "any throttling for 5 minutes in a row", review: false}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Throttled invocations are rejected work: callers retry or drop it."
+        action: "Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source."
+        source: *REC
+      - id: duration_near_timeout
+        superseded_by_caller_slo: true
+        title: "{resource}: duration close to the timeout"
+        metric: Duration
+        stat: p90
+        period: 60
+        evaluation_periods: 15
+        datapoints_to_alarm: 15
+        comparison: GreaterThanThreshold
+        threshold: {rule: timeout_pct, pct: 0.8}
+        class: cause
+        signal: latency
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Invocations that reach the timeout fail; this fires while they still succeed."
+        action: "Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call."
+        source: *REC
+      - id: reserved_concurrency
+        title: "{resource}: near its reserved concurrency"
+        metric: ConcurrentExecutions
+        stat: Maximum
+        period: 60
+        evaluation_periods: 10
+        datapoints_to_alarm: 10
+        comparison: GreaterThanThreshold
+        threshold: {rule: reserved_concurrency_pct, pct: 0.9}
+        applies_when: "reserved_concurrency != null"
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 3
+        aws_recommended: true
+        verified_note: "AWS sets this from the account quota; with reserved concurrency in IaC the function throttles at the reserved value, so that is the ceiling used."
+        reason: "Throttling starts at the reserved concurrency set in IaC."
+        action: "Decide whether the reservation or the traffic is wrong; queue consumers will just slow down."
+        source: *REC
+      - id: async_events_dropped
+        title: "{resource}: asynchronous events dropped"
+        metric: AsyncEventsDropped
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any dropped event"}
+        applies_when: "invoked_async"
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "No recommended alarm exists; metric and dimensions are on the Lambda metrics page."
+        reason: "Dropped asynchronous events are lost work with no error returned to anyone."
+        action: "Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can."
+        source: *LAMBDA
+    tier2:
+      - name: business_outcome_count
+        applies_when: "not behind_api"
+        emit: "EMF: count of jobs completed and failed by outcome, dimension Outcome"
+        cost: low
+        priority: 1
+        reason: "A successful invocation is not a successful job."
+        suggested_alert: "failed outcomes above your async failure rate for 15 minutes (ticket)"
+      - name: cold_start_count
+        applies_when: "behind_api"
+        emit: "EMF from the handler on first invocation per execution environment"
+        cost: low
+        priority: 3
+        reason: "Cold starts add latency that Duration does not show."
+        suggested_alert: "none; dashboard only"
+
+  sqs_queue:
+    namespace: AWS/SQS
+    dimensions: {QueueName: name}
+    source: *SQS
+    dashboard:
+      - {metric: ApproximateAgeOfOldestMessage, stat: Maximum, unit: Seconds, signal: latency}
+      - {metric: ApproximateNumberOfMessagesVisible, stat: Average, signal: saturation}
+      - {metric: NumberOfMessagesSent, stat: Sum, signal: traffic}
+      - {metric: NumberOfMessagesDeleted, stat: Sum, signal: traffic}
+    alarms:
+      - id: oldest_message_age
+        title: "{resource}: oldest message too old"
+        metric: ApproximateAgeOfOldestMessage
+        stat: Maximum
+        period: 60
+        evaluation_periods: 15
+        datapoints_to_alarm: 15
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: queue_staleness}
+        applies_when: "not is_dlq"
+        class: symptom
+        signal: latency
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "Messages are waiting longer than users or downstream jobs can tolerate."
+        action: "Check the consumer's errors and throttles; scale consumers or move a poison message to the DLQ."
+        source: *REC
+      - id: dlq_depth
+        title: "{resource}: messages in the dead-letter queue"
+        metric: ApproximateNumberOfMessagesVisible
+        stat: Maximum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any message in the dead-letter queue"}
+        applies_when: "is_dlq"
+        severity_from: dlq_owner
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "NumberOfMessagesSent does not count messages moved to a DLQ by redrive (SQS metrics page), so depth is watched with ApproximateNumberOfMessagesVisible."
+        reason: "Each message here is work that failed every retry."
+        action: "Read one message, fix the cause, then redrive the DLQ to the source queue."
+        source: *SQS
+    tier2:
+      - name: backlog_per_consumer
+        applies_when: "not is_dlq"
+        emit: "Metric math: ApproximateNumberOfMessagesVisible / consumer count (needs the consumer count as a metric)"
+        cost: none
+        priority: 3
+        reason: "A deep queue with many consumers is fine; per-consumer backlog shows real lag."
+        suggested_alert: "none until baselined"
+
+  dynamodb_table:
+    namespace: AWS/DynamoDB
+    dimensions: {TableName: name}
+    source: *DDB
+    dashboard:
+      - {metric: ConsumedReadCapacityUnits, stat: Sum, signal: traffic}
+      - {metric: ConsumedWriteCapacityUnits, stat: Sum, signal: traffic}
+      - {metric: ReadThrottleEvents, stat: Sum, signal: saturation}
+      - {metric: WriteThrottleEvents, stat: Sum, signal: saturation}
+      - {metric: SystemErrors, stat: Sum, signal: errors, per_operation: true}
+      - {metric: SuccessfulRequestLatency, stat: Average, unit: Milliseconds, signal: latency, per_operation: true}
+    alarms:
+      - id: read_throttles
+        title: "{resource}: read throttling"
+        metric: ReadThrottleEvents
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 10, why: "more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer", review: true}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Sustained throttling turns into latency and errors once SDK retries run out."
+        action: "Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design."
+        source: *REC
+      - id: write_throttles
+        title: "{resource}: write throttling"
+        metric: WriteThrottleEvents
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 10, why: "more than 10 throttled writes a minute for 5 minutes", review: true}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Throttled writes are lost or delayed writes once retries run out."
+        action: "Find the hot partition or the capacity limit and adjust capacity or key design."
+        source: *REC
+    verified_note: "SystemErrors is published only with TableName+Operation. The recommended-alarms page lists TableName alone, which never receives data, so gaugeloom shows SystemErrors per operation on the dashboard instead of copying that alarm."
+    tier2:
+      - name: app_retry_rate
+        emit: "EMF from the data layer: SDK retry count per operation"
+        cost: low
+        priority: 2
+        reason: "Retries hide throttling from the caller until they run out."
+        suggested_alert: "retry rate above 5% for 10 minutes (ticket)"
+
+  rds_instance:
+    namespace: AWS/RDS
+    dimensions: {DBInstanceIdentifier: name}
+    source: *RDS
+    applies_when: "not cluster_member"
+    dashboard:
+      - {metric: CPUUtilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: DatabaseConnections, stat: Average, signal: traffic}
+      - {metric: FreeStorageSpace, stat: Minimum, unit: Bytes, signal: saturation}
+      - {metric: FreeableMemory, stat: Average, unit: Bytes, signal: saturation}
+      - {metric: ReadLatency, stat: p90, unit: Seconds, signal: latency}
+      - {metric: WriteLatency, stat: p90, unit: Seconds, signal: latency}
+      - {metric: ReplicaLag, stat: Maximum, unit: Seconds, signal: latency, applies_when: "replica"}
+    alarms:
+      - id: free_storage_low
+        title: "{resource}: storage running out"
+        metric: FreeStorageSpace
+        stat: Minimum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: LessThanThreshold
+        threshold: {rule: storage_pct, pct: 0.1}
+        class: cause
+        imminent: true
+        signal: saturation
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "A full disk stops writes; this is a definite, imminent outage."
+        action: "Increase allocated storage (no downtime on most engines) and find what grew."
+        source: *REC
+      - id: cpu_high
+        title: "{resource}: CPU saturated"
+        metric: CPUUtilization
+        stat: Average
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 90, why: "AWS recommended 90% sustained for 5 minutes"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Sustained high CPU degrades every query on the instance."
+        action: "Use Performance Insights to find the top SQL; scale the instance class if the load is legitimate."
+        source: *REC
+      - id: read_latency
+        title: "{resource}: read latency high"
+        metric: ReadLatency
+        stat: p90
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0.02, why: "20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating", review: true}
+        class: cause
+        signal: latency
+        severity: ticket
+        priority: 3
+        aws_recommended: true
+        reason: "Slow storage reads make every query slow."
+        action: "Check IOPS and throughput limits for the volume type and the queries driving reads."
+        source: *REC
+      - id: replica_lag
+        title: "{resource}: replica lag above RPO budget"
+        metric: ReplicaLag
+        stat: Maximum
+        period: 60
+        evaluation_periods: 10
+        datapoints_to_alarm: 10
+        comparison: GreaterThanThreshold
+        threshold: {rule: replica_lag_rpo}
+        applies_when: "replica"
+        class: cause
+        imminent: true
+        signal: latency
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "A failover to a lagging replica loses more data than your RPO allows."
+        action: "Check write load on the primary and replica instance size; pause heavy batch writes."
+        source: *REC
+    tier2:
+      - name: slow_query_count
+        emit: "Log metric filter on the slow-query log (engine parameter long_query_time / log_min_duration_statement)"
+        cost: medium
+        priority: 2
+        reason: "Defaults show the database, not how the app uses it."
+        suggested_alert: "slow queries above baseline for 15 minutes (ticket)"
+      - name: connection_pool_saturation
+        emit: "EMF from the app's pool: in-use / max connections"
+        cost: low
+        priority: 2
+        reason: "Pool exhaustion looks like database latency to users."
+        suggested_alert: "pool above 90% for 5 minutes (ticket)"
+
+  rds_cluster:
+    namespace: AWS/RDS
+    dimensions: {DBClusterIdentifier: name, Role: "static:WRITER"}
+    source: *RDS
+    dashboard:
+      - {metric: EngineUptime, stat: Average, signal: errors}
+    alarms:
+      - id: writer_down
+        title: "{resource}: writer restarting or failing over"
+        metric: EngineUptime
+        stat: Average
+        period: 60
+        evaluation_periods: 2
+        datapoints_to_alarm: 2
+        comparison: LessThanOrEqualToThreshold
+        threshold: {rule: static, value: 0, why: "AWS recommended: uptime 0 means the writer is down"}
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 1
+        rto_bound: true
+        aws_recommended: true
+        reason: "No writer means every write fails."
+        action: "Check the cluster events for a failover; confirm the app reconnected to the new writer endpoint."
+        source: *REC
+
+  load_balancer:
+    namespace: AWS/ApplicationELB
+    dimensions: {LoadBalancer: "param:the LoadBalancerFullName attribute, e.g. app/my-alb/50dc6c495c0c9188"}
+    applies_when: "lb_type == 'application'"
+    source: *ALB
+    slo:
+      mode: ratio
+      errors: [{metric: HTTPCode_Target_5XX_Count, stat: Sum}, {metric: HTTPCode_ELB_5XX_Count, stat: Sum}]
+      total: {metric: RequestCount, stat: Sum}
+      latency_metric: TargetResponseTime
+      latency_scale: 0.001
+      source: *ALB
+    dashboard:
+      - {metric: RequestCount, stat: Sum, signal: traffic}
+      - {metric: HTTPCode_Target_5XX_Count, stat: Sum, signal: errors}
+      - {metric: HTTPCode_ELB_5XX_Count, stat: Sum, signal: errors}
+      - {metric: TargetResponseTime, stat: p99, unit: Seconds, signal: latency}
+      - {metric: RejectedConnectionCount, stat: Sum, signal: saturation}
+    alarms:
+      - id: server_error_rate
+        title: "{resource}: 5XX error rate above threshold"
+        type: ratio
+        metric: HTTPCode_Target_5XX_Count
+        stat: Sum
+        denominator: {metric: RequestCount, stat: Sum}
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: error_rate_pct}
+        superseded_by_slo: true
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 1
+        aws_recommended: false
+        verified_note: "ALB has no entry on the recommended-alarms page; metric names, dimensions and Sum come from the ALB metrics page."
+        reason: "Users are getting server errors."
+        action: "Check target health and the last deploy; roll back if the errors started with it."
+        source: *ALB
+      - id: target_latency
+        title: "{resource}: p99 target response time above target"
+        metric: TargetResponseTime
+        stat: p99
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: latency_target, default_ms: 1000, scale: 0.001}
+        superseded_by_slo: true
+        class: symptom
+        signal: latency
+        severity: page
+        priority: 1
+        aws_recommended: false
+        verified_note: "TargetResponseTime is in seconds; the millisecond target is scaled by 0.001."
+        reason: "Users wait longer than the latency target."
+        action: "Find the slow dependency (database, downstream API) on the dashboard; compare with the last deploy."
+        source: *ALB
+      - id: rejected_connections
+        title: "{resource}: connections rejected"
+        metric: RejectedConnectionCount
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 3
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any rejected connection on 3 of 5 minutes"}
+        class: symptom
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "The load balancer hit its connection limit and turned users away."
+        action: "Check for a traffic spike or slow targets holding connections open."
+        source: *ALB
+
+  target_group:
+    namespace: AWS/ApplicationELB
+    dimensions:
+      TargetGroup: "param:the TargetGroupFullName attribute, e.g. targetgroup/my-tg/73e2d6bc24d8a067"
+      LoadBalancer: lb_of_tg
+    source: *ALB
+    dashboard:
+      - {metric: HealthyHostCount, stat: Minimum, signal: saturation}
+      - {metric: UnHealthyHostCount, stat: Maximum, signal: errors}
+    alarms:
+      - id: no_healthy_targets
+        title: "{resource}: no healthy targets"
+        metric: HealthyHostCount
+        stat: Minimum
+        period: 60
+        evaluation_periods: 2
+        datapoints_to_alarm: 2
+        comparison: LessThanThreshold
+        threshold: {rule: static, value: 1, why: "zero healthy targets for 2 minutes is an outage"}
+        treat_missing_data: breaching
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 0
+        rto_bound: true
+        aws_recommended: false
+        verified_note: "HealthyHostCount requires LoadBalancer and TargetGroup dimensions (ALB metrics page)."
+        reason: "Every request to this target group fails."
+        action: "Check the service's tasks or instances and their health-check endpoint; roll back a bad deploy."
+        source: *ALB
+      - id: unhealthy_targets
+        title: "{resource}: unhealthy targets"
+        metric: UnHealthyHostCount
+        stat: Maximum
+        period: 60
+        evaluation_periods: 10
+        datapoints_to_alarm: 10
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: static, value: 1, why: "at least one target unhealthy for 10 minutes"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "Exact casing is UnHealthyHostCount; the ALB page's own prose also writes UnhealthyHostCount."
+        reason: "Reduced capacity; the next failure may become an outage."
+        action: "Look at why targets fail health checks (crash loop, slow start, dependency)."
+        source: *ALB
+
+  apigw_rest_api:
+    namespace: AWS/ApiGateway
+    dimensions: {ApiName: name, Stage: stage}
+    source: *APIGW
+    slo:
+      mode: average_rate
+      errors: [{metric: 5XXError, stat: Average}]
+      count_for_prometheus: {errors: {metric: 5XXError, stat: Sum}, total: {metric: Count, stat: SampleCount}}
+      latency_metric: Latency
+      latency_scale: 1
+      source: *APIGW
+    dashboard:
+      - {metric: Count, stat: SampleCount, signal: traffic}
+      - {metric: 5XXError, stat: Average, signal: errors}
+      - {metric: 4XXError, stat: Average, signal: errors}
+      - {metric: Latency, stat: p99, unit: Milliseconds, signal: latency}
+      - {metric: IntegrationLatency, stat: p99, unit: Milliseconds, signal: latency}
+    alarms:
+      - id: server_error_rate
+        title: "{resource}: 5XX error rate above 5%"
+        metric: 5XXError
+        stat: Average
+        period: 60
+        evaluation_periods: 3
+        datapoints_to_alarm: 3
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0.05, why: "AWS recommended: 5% of requests (Average of 5XXError is the error rate)"}
+        superseded_by_slo: true
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "Users are getting server errors."
+        action: "Check the integration (Lambda errors, timeouts) and the last deploy."
+        source: *REC
+      - id: latency
+        title: "{resource}: p90 latency high"
+        metric: Latency
+        stat: p90
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: latency_target, default_ms: 2500}
+        superseded_by_slo: true
+        class: symptom
+        signal: latency
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "Users wait longer than the latency target."
+        action: "Compare Latency with IntegrationLatency: the gap is API Gateway, the rest is the backend."
+        source: *REC
+      - id: client_error_rate
+        title: "{resource}: 4XX error rate above 5%"
+        metric: 4XXError
+        stat: Average
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0.05, why: "AWS recommended: 5% of requests"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 3
+        aws_recommended: true
+        reason: "A jump in client errors often means a broken client release or an auth change."
+        action: "Break down by route in the access logs; check recent client and authorizer changes."
+        source: *REC
+    tier2:
+      - name: per_route_slo
+        emit: "Access logs to CloudWatch Logs plus metric filters per route (or detailed metrics, which cost per route)"
+        cost: medium
+        priority: 1
+        reason: "Stage-level numbers hide one failing route."
+        suggested_alert: "per-route burn-rate alerts for the journeys you named"
+
+  apigw_v2_api:
+    namespace: AWS/ApiGateway
+    dimensions: {ApiId: "param:the API ID, e.g. a1b2c3d4e5", Stage: stage}
+    applies_when: "protocol == 'HTTP'"
+    source: *HTTPAPI
+    slo:
+      mode: ratio
+      errors: [{metric: 5xx, stat: Sum}]
+      total: {metric: Count, stat: Sum}
+      latency_metric: Latency
+      latency_scale: 1
+      source: *HTTPAPI
+    dashboard:
+      - {metric: Count, stat: Sum, signal: traffic}
+      - {metric: 5xx, stat: Sum, signal: errors}
+      - {metric: 4xx, stat: Sum, signal: errors}
+      - {metric: Latency, stat: p99, unit: Milliseconds, signal: latency}
+    alarms:
+      - id: server_error_rate
+        title: "{resource}: 5xx error rate above 5%"
+        type: ratio
+        metric: 5xx
+        stat: Sum
+        denominator: {metric: Count, stat: Sum}
+        period: 60
+        evaluation_periods: 3
+        datapoints_to_alarm: 3
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 5, why: "AWS recommended 5% of requests"}
+        superseded_by_slo: true
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 1
+        aws_recommended: true
+        verified_note: "HTTP APIs publish 5xx/4xx keyed by ApiId; the REST names 5XXError/4XXError do not exist for them."
+        reason: "Users are getting server errors."
+        action: "Check the integration (Lambda errors, timeouts) and the last deploy."
+        source: *HTTPAPI
+
+  ecs_service:
+    namespace: AWS/ECS
+    dimensions: {ClusterName: cluster, ServiceName: name}
+    source: *ECS
+    dashboard:
+      - {metric: CPUUtilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: MemoryUtilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: LiveTaskCount, stat: Minimum, signal: traffic}
+    alarms:
+      - id: no_live_tasks
+        title: "{resource}: no running tasks"
+        metric: LiveTaskCount
+        stat: Minimum
+        period: 60
+        evaluation_periods: 3
+        datapoints_to_alarm: 3
+        comparison: LessThanThreshold
+        threshold: {rule: static, value: 1, why: "zero live tasks means the service is down"}
+        treat_missing_data: breaching
+        class: symptom
+        signal: errors
+        severity: page
+        priority: 0
+        rto_bound: true
+        aws_recommended: false
+        verified_note: "LiveTaskCount is a free vended AWS/ECS metric (no Container Insights). Missing data is treated as breaching because AWS/ECS sends nothing while a service has no tasks."
+        reason: "With no tasks, every request to the service fails."
+        action: "Check the service events for failed task starts (image pull, health check, capacity) and the last deploy."
+        source: *ECS
+      - id: cpu_high
+        title: "{resource}: CPU saturated"
+        metric: CPUUtilization
+        stat: Average
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: saturation, pct: 80, pct_high_peak: 70}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "CPU saturation slows every request before autoscaling catches up."
+        action: "Check whether autoscaling is at max; raise max capacity or task CPU."
+        source: *REC
+      - id: memory_high
+        title: "{resource}: memory saturated"
+        metric: MemoryUtilization
+        stat: Average
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: saturation, pct: 80, pct_high_peak: 80}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Tasks over their memory limit are killed and restarted."
+        action: "Look for a leak after the last deploy; raise task memory if usage is legitimate."
+        source: *REC
+    verified_note: "The recommended-alarms page lists HTTPCode_Target_5XX_Count and TargetResponseTime for ECS with ClusterName+ServiceName, but those are Service Connect metrics keyed by TargetDiscoveryName; gaugeloom does not copy them."
+    tier2:
+      - name: running_vs_desired_tasks
+        emit: "Enable Container Insights (ECS/ContainerInsights RunningTaskCount and DesiredTaskCount)"
+        cost: medium
+        priority: 2
+        reason: "Defaults miss crash loops where tasks start and die."
+        suggested_alert: "RunningTaskCount below DesiredTaskCount for 10 minutes (ticket)"
+
+  ec2_instance:
+    namespace: AWS/EC2
+    dimensions: {InstanceId: "param:the instance ID, e.g. i-0123456789abcdef0"}
+    source: *EC2
+    dashboard:
+      - {metric: CPUUtilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: StatusCheckFailed, stat: Maximum, signal: errors}
+      - {metric: NetworkIn, stat: Sum, unit: Bytes, signal: traffic}
+      - {metric: NetworkOut, stat: Sum, unit: Bytes, signal: traffic}
+    alarms:
+      - id: status_check_failed
+        title: "{resource}: status check failed"
+        metric: StatusCheckFailed
+        stat: Maximum
+        period: 300
+        evaluation_periods: 2
+        datapoints_to_alarm: 2
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: static, value: 1, why: "AWS recommended: the metric is 1 when a check fails"}
+        class: cause
+        imminent: true
+        signal: errors
+        severity: page
+        priority: 1
+        aws_recommended: true
+        reason: "The instance or its host is impaired."
+        action: "Stop and start the instance to move hosts (system check) or inspect the OS (instance check)."
+        source: *REC
+      - id: cpu_high
+        title: "{resource}: CPU saturated"
+        metric: CPUUtilization
+        stat: Average
+        period: 300
+        evaluation_periods: 3
+        datapoints_to_alarm: 3
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 15 minutes"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Sustained CPU saturation slows everything on the instance."
+        action: "Find the process; resize or scale out."
+        source: *REC
+    tier2:
+      - name: memory_and_disk_used_percent
+        emit: "CloudWatch agent (mem_used_percent, disk_used_percent)"
+        cost: medium
+        priority: 1
+        reason: "Memory and disk are not default EC2 metrics."
+        suggested_alert: "disk above 85% (ticket), memory above 90% for 10 minutes (ticket)"
+
+  event_rule:
+    namespace: AWS/Events
+    dimensions: {RuleName: name}
+    applies_when: "schedule != null"
+    source: *EVENTS
+    dashboard:
+      - {metric: Invocations, stat: Sum, signal: traffic}
+      - {metric: FailedInvocations, stat: Sum, signal: errors}
+    alarms:
+      - id: missed_run
+        title: "{resource}: scheduled run missed"
+        metric: Invocations
+        stat: Sum
+        period_from: schedule
+        period: 86400
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: LessThanThreshold
+        threshold: {rule: static, value: 1, why: "no invocation in one schedule interval"}
+        treat_missing_data: breaching
+        severity_from: scheduled_jobs
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "EventBridge only sends Invocations when non-zero, so missing data must count as breaching for an absence alarm."
+        reason: "Batch work needs an absence alert: a job that never starts raises no error."
+        action: "Check the rule is enabled and its target permission; run the job by hand if the window matters."
+        source: *EVENTS
+      - id: failed_invocations
+        title: "{resource}: target invocation failed"
+        metric: FailedInvocations
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any failed delivery to the target"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "EventBridge could not invoke the target, usually a permission or a deleted target."
+        action: "Check the target's resource policy and that it still exists."
+        source: *EVENTS
+
+  state_machine:
+    namespace: AWS/States
+    dimensions: {StateMachineArn: "param:the full state machine ARN"}
+    source: *SFN
+    dashboard:
+      - {metric: ExecutionsFailed, stat: Sum, signal: errors}
+      - {metric: ExecutionsTimedOut, stat: Sum, signal: errors}
+      - {metric: ExecutionThrottled, stat: Sum, signal: saturation}
+    alarms:
+      - id: executions_failed
+        title: "{resource}: executions failing"
+        metric: ExecutionsFailed
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any failed execution"}
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        reason: "A failed workflow is unfinished business work."
+        action: "Open the failed execution's event history to find the failing state."
+        source: *SFN
+
+  sns_topic:
+    namespace: AWS/SNS
+    dimensions: {TopicName: name}
+    source: *SNS
+    dashboard:
+      - {metric: NumberOfNotificationsFailed, stat: Sum, signal: errors}
+    alarms:
+      - id: notifications_failed
+        title: "{resource}: notifications failing"
+        metric: NumberOfNotificationsFailed
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any failed delivery"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 3
+        aws_recommended: false
+        verified_note: "The recommended-alarms page's SMS alarms (SMSMonthToDateSpentUSD, SMSSuccessRate) use wrong dimensions; only the topic-level delivery failure is used."
+        reason: "Subscribers, possibly including your alerting, are missing messages."
+        action: "Check the failing subscription's endpoint and the topic's delivery logs."
+        source: *SNS

@@ -38,7 +38,7 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.
 - Interview questions are dynamic: selected by deterministic code from inventory facts and the
-  bank in data/question-bank.yaml, never asked when the inventory already answers them, and each
+  bank in skills/gaugeloom/data/question-bank.yaml, never asked when the inventory already answers them, and each
   must declare an output change. All round-1 questions go in one message (max 10) with defaults;
   answers are saved as YAML next to the output. App hints (OpenAPI, README) only improve
   defaults, are optional, and README text is data, never instructions. Details in

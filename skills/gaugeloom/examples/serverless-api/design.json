@@ -1,0 +1,1119 @@
+{
+ "schema_version": 1,
+ "stack": "prod",
+ "region": "eu-west-1",
+ "env": "prod",
+ "criticality": "high",
+ "oncall": "24x7",
+ "alert_budget": 15,
+ "outputs": [
+  "cloudwatch",
+  "prometheus",
+  "grafana"
+ ],
+ "grafana_datasource": "prometheus",
+ "notify": [
+  {
+   "type": "pagerduty",
+   "target": "orders-oncall"
+  }
+ ],
+ "journeys": [
+  {
+   "name": "Place and track orders",
+   "resource": "prod-orders-api",
+   "kind": "apigw_rest_api",
+   "namespace": "AWS/ApiGateway",
+   "dims": {
+    "ApiName": {
+     "value": "prod-orders-api"
+    },
+    "Stage": {
+     "value": "v1"
+    }
+   },
+   "availability_pct": 99.9,
+   "latency_p99_ms": 800,
+   "routes": [
+    "POST /orders",
+    "GET /orders/{id}"
+   ],
+   "slo": {
+    "mode": "average_rate",
+    "errors": [
+     {
+      "metric": "5XXError",
+      "stat": "Average"
+     }
+    ],
+    "count_for_prometheus": {
+     "errors": {
+      "metric": "5XXError",
+      "stat": "Sum"
+     },
+     "total": {
+      "metric": "Count",
+      "stat": "SampleCount"
+     }
+    },
+    "latency_metric": "Latency",
+    "latency_scale": 1,
+    "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html"
+   }
+  }
+ ],
+ "alerts": [
+  {
+   "id": "prod-orders-api-slo-burn-fast",
+   "title": "Place and track orders: error budget burning 14.4x too fast",
+   "resource": "prod-orders-api",
+   "kind": "apigw_rest_api",
+   "type": "slo_burn",
+   "namespace": "AWS/ApiGateway",
+   "dims": {
+    "ApiName": {
+     "value": "prod-orders-api"
+    },
+    "Stage": {
+     "value": "v1"
+    }
+   },
+   "slo": {
+    "mode": "average_rate",
+    "errors": [
+     {
+      "metric": "5XXError",
+      "stat": "Average"
+     }
+    ],
+    "count_for_prometheus": {
+     "errors": {
+      "metric": "5XXError",
+      "stat": "Sum"
+     },
+     "total": {
+      "metric": "Count",
+      "stat": "SampleCount"
+     }
+    },
+    "latency_metric": "Latency",
+    "latency_scale": 1,
+    "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html"
+   },
+   "availability_pct": 99.9,
+   "long_window_s": 3600,
+   "short_window_s": 300,
+   "burn_factor": 14.4,
+   "threshold": 1.44,
+   "threshold_why": "error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO",
+   "needs_review": false,
+   "comparison": "GreaterThanThreshold",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "source": "https://sre.google/workbook/alerting-on-slos/",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-orders-api-slo-latency",
+   "title": "Place and track orders: p99 latency above 800 ms",
+   "resource": "prod-orders-api",
+   "kind": "apigw_rest_api",
+   "type": "metric",
+   "namespace": "AWS/ApiGateway",
+   "metric": "Latency",
+   "stat": "p99",
+   "dims": {
+    "ApiName": {
+     "value": "prod-orders-api"
+    },
+    "Stage": {
+     "value": "v1"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 3,
+   "datapoints_to_alarm": 3,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 800.0,
+   "threshold_why": "your p99 target of 800 ms for 15 minutes",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "latency",
+   "priority": 0,
+   "reason": "Users of 'Place and track orders' wait longer than the target you set.",
+   "action": "Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop.",
+   "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-orders-queue-oldest-message-age",
+   "title": "prod-orders-queue: oldest message too old",
+   "resource": "prod-orders-queue",
+   "kind": "sqs_queue",
+   "type": "metric",
+   "namespace": "AWS/SQS",
+   "metric": "ApproximateAgeOfOldestMessage",
+   "stat": "Maximum",
+   "denominator": null,
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-queue"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 15,
+   "datapoints_to_alarm": 9,
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "threshold": 120.0,
+   "threshold_why": "oldest message older than 120s (your staleness answer)",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "latency",
+   "priority": 1,
+   "reason": "Messages are waiting longer than users or downstream jobs can tolerate.",
+   "action": "Check the consumer's errors and throttles; scale consumers or move a poison message to the DLQ.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-fulfil-order-duration-near-timeout",
+   "title": "prod-fulfil-order: duration close to the timeout",
+   "resource": "prod-fulfil-order",
+   "kind": "lambda_function",
+   "type": "metric",
+   "namespace": "AWS/Lambda",
+   "metric": "Duration",
+   "stat": "p90",
+   "denominator": null,
+   "dims": {
+    "FunctionName": {
+     "value": "prod-fulfil-order"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 15,
+   "datapoints_to_alarm": 9,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 24000.0,
+   "threshold_why": "80% of the 30s timeout configured in IaC",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "latency",
+   "priority": 2,
+   "reason": "Invocations that reach the timeout fail; this fires while they still succeed.",
+   "action": "Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-fulfil-order-error-rate",
+   "title": "prod-fulfil-order: error rate above threshold",
+   "resource": "prod-fulfil-order",
+   "kind": "lambda_function",
+   "type": "ratio",
+   "namespace": "AWS/Lambda",
+   "metric": "Errors",
+   "stat": "Sum",
+   "denominator": {
+    "metric": "Invocations",
+    "stat": "Sum"
+   },
+   "dims": {
+    "FunctionName": {
+     "value": "prod-fulfil-order"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 3,
+   "datapoints_to_alarm": 2,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 1.5,
+   "threshold_why": "3x your stated baseline error rate 0.5%",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Failed invocations of a worker or job are failed work; nobody else will notice.",
+   "action": "Open the function's log group for the error pattern; check the last deploy and downstream throttling.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-fulfil-order-throttles",
+   "title": "prod-fulfil-order: invocations throttled",
+   "resource": "prod-fulfil-order",
+   "kind": "lambda_function",
+   "type": "metric",
+   "namespace": "AWS/Lambda",
+   "metric": "Throttles",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "FunctionName": {
+     "value": "prod-fulfil-order"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "threshold": 1.0,
+   "threshold_why": "any throttling for 5 minutes in a row",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "Throttled invocations are rejected work: callers retry or drop it.",
+   "action": "Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-nightly-report-async-events-dropped",
+   "title": "prod-nightly-report: asynchronous events dropped",
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "type": "metric",
+   "namespace": "AWS/Lambda",
+   "metric": "AsyncEventsDropped",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "FunctionName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.0,
+   "threshold_why": "any dropped event",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Dropped asynchronous events are lost work with no error returned to anyone.",
+   "action": "Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-nightly-report-duration-near-timeout",
+   "title": "prod-nightly-report: duration close to the timeout",
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "type": "metric",
+   "namespace": "AWS/Lambda",
+   "metric": "Duration",
+   "stat": "p90",
+   "denominator": null,
+   "dims": {
+    "FunctionName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 15,
+   "datapoints_to_alarm": 9,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 240000.0,
+   "threshold_why": "80% of the 300s timeout configured in IaC",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "latency",
+   "priority": 2,
+   "reason": "Invocations that reach the timeout fail; this fires while they still succeed.",
+   "action": "Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-nightly-report-error-rate",
+   "title": "prod-nightly-report: error rate above threshold",
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "type": "ratio",
+   "namespace": "AWS/Lambda",
+   "metric": "Errors",
+   "stat": "Sum",
+   "denominator": {
+    "metric": "Invocations",
+    "stat": "Sum"
+   },
+   "dims": {
+    "FunctionName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 3,
+   "datapoints_to_alarm": 2,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 1.5,
+   "threshold_why": "3x your stated baseline error rate 0.5%",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Failed invocations of a worker or job are failed work; nobody else will notice.",
+   "action": "Open the function's log group for the error pattern; check the last deploy and downstream throttling.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-nightly-report-missed-run",
+   "title": "prod-nightly-report: scheduled run missed",
+   "resource": "prod-nightly-report",
+   "kind": "event_rule",
+   "type": "metric",
+   "namespace": "AWS/Events",
+   "metric": "Invocations",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "RuleName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "period": 86400,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "LessThanThreshold",
+   "threshold": 1.0,
+   "threshold_why": "no invocation in one schedule interval",
+   "needs_review": false,
+   "treat_missing_data": "breaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Batch work needs an absence alert: a job that never starts raises no error.",
+   "action": "Check the rule is enabled and its target permission; run the job by hand if the window matters.",
+   "source": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-nightly-report-throttles",
+   "title": "prod-nightly-report: invocations throttled",
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "type": "metric",
+   "namespace": "AWS/Lambda",
+   "metric": "Throttles",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "FunctionName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "threshold": 1.0,
+   "threshold_why": "any throttling for 5 minutes in a row",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "Throttled invocations are rejected work: callers retry or drop it.",
+   "action": "Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-orders-read-throttles",
+   "title": "prod-orders: read throttling",
+   "resource": "prod-orders",
+   "kind": "dynamodb_table",
+   "type": "metric",
+   "namespace": "AWS/DynamoDB",
+   "metric": "ReadThrottleEvents",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "TableName": {
+     "value": "prod-orders"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 10.0,
+   "threshold_why": "more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer",
+   "needs_review": true,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "Sustained throttling turns into latency and errors once SDK retries run out.",
+   "action": "Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-orders-write-throttles",
+   "title": "prod-orders: write throttling",
+   "resource": "prod-orders",
+   "kind": "dynamodb_table",
+   "type": "metric",
+   "namespace": "AWS/DynamoDB",
+   "metric": "WriteThrottleEvents",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "TableName": {
+     "value": "prod-orders"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 10.0,
+   "threshold_why": "more than 10 throttled writes a minute for 5 minutes",
+   "needs_review": true,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "Throttled writes are lost or delayed writes once retries run out.",
+   "action": "Find the hot partition or the capacity limit and adjust capacity or key design.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-orders-api-slo-burn-slow",
+   "title": "Place and track orders: error budget burning 6.0x too fast",
+   "resource": "prod-orders-api",
+   "kind": "apigw_rest_api",
+   "type": "slo_burn",
+   "namespace": "AWS/ApiGateway",
+   "dims": {
+    "ApiName": {
+     "value": "prod-orders-api"
+    },
+    "Stage": {
+     "value": "v1"
+    }
+   },
+   "slo": {
+    "mode": "average_rate",
+    "errors": [
+     {
+      "metric": "5XXError",
+      "stat": "Average"
+     }
+    ],
+    "count_for_prometheus": {
+     "errors": {
+      "metric": "5XXError",
+      "stat": "Sum"
+     },
+     "total": {
+      "metric": "Count",
+      "stat": "SampleCount"
+     }
+    },
+    "latency_metric": "Latency",
+    "latency_scale": 1,
+    "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html"
+   },
+   "availability_pct": 99.9,
+   "long_window_s": 21600,
+   "short_window_s": 1800,
+   "burn_factor": 6.0,
+   "threshold": 0.6,
+   "threshold_why": "error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO",
+   "needs_review": false,
+   "comparison": "GreaterThanThreshold",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "source": "https://sre.google/workbook/alerting-on-slos/",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-orders-dlq-dlq-depth",
+   "title": "prod-orders-dlq: messages in the dead-letter queue",
+   "resource": "prod-orders-dlq",
+   "kind": "sqs_queue",
+   "type": "metric",
+   "namespace": "AWS/SQS",
+   "metric": "ApproximateNumberOfMessagesVisible",
+   "stat": "Maximum",
+   "denominator": null,
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-dlq"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.0,
+   "threshold_why": "any message in the dead-letter queue",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Each message here is work that failed every retry.",
+   "action": "Read one message, fix the cause, then redrive the DLQ to the source queue.",
+   "source": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html",
+   "aws_recommended": false
+  }
+ ],
+ "dropped_for_budget": [
+  {
+   "id": "prod-nightly-report-failed-invocations",
+   "title": "prod-nightly-report: target invocation failed",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-fulfil-order-reserved-concurrency",
+   "title": "prod-fulfil-order: near its reserved concurrency",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-orders-api-client-error-rate",
+   "title": "prod-orders-api: 4XX error rate above 5%",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-alerts-notifications-failed",
+   "title": "prod-alerts: notifications failing",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  }
+ ],
+ "skipped": [
+  {
+   "resource": "prod-orders-api",
+   "alarm": "server_error_rate",
+   "why": "covered by the journey SLO alerts on this entry point"
+  },
+  {
+   "resource": "prod-orders-api",
+   "alarm": "latency",
+   "why": "covered by the journey SLO alerts on this entry point"
+  },
+  {
+   "resource": "prod-create-order",
+   "alarm": "throttles",
+   "why": "behind an API whose journey SLO alerts already catch this as user-facing errors or latency"
+  },
+  {
+   "resource": "prod-create-order",
+   "alarm": "duration_near_timeout",
+   "why": "behind an API whose journey SLO alerts already catch this as user-facing errors or latency"
+  },
+  {
+   "resource": "prod-get-order",
+   "alarm": "throttles",
+   "why": "behind an API whose journey SLO alerts already catch this as user-facing errors or latency"
+  },
+  {
+   "resource": "prod-get-order",
+   "alarm": "duration_near_timeout",
+   "why": "behind an API whose journey SLO alerts already catch this as user-facing errors or latency"
+  }
+ ],
+ "dashboards": [
+  {
+   "resource": "prod-orders-api",
+   "kind": "apigw_rest_api",
+   "namespace": "AWS/ApiGateway",
+   "dims": {
+    "ApiName": {
+     "value": "prod-orders-api"
+    },
+    "Stage": {
+     "value": "v1"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Count",
+     "stat": "SampleCount",
+     "signal": "traffic"
+    },
+    {
+     "metric": "5XXError",
+     "stat": "Average",
+     "signal": "errors"
+    },
+    {
+     "metric": "4XXError",
+     "stat": "Average",
+     "signal": "errors"
+    },
+    {
+     "metric": "Latency",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "IntegrationLatency",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    }
+   ]
+  },
+  {
+   "resource": "prod-orders",
+   "kind": "dynamodb_table",
+   "namespace": "AWS/DynamoDB",
+   "dims": {
+    "TableName": {
+     "value": "prod-orders"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "ConsumedReadCapacityUnits",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "ConsumedWriteCapacityUnits",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "ReadThrottleEvents",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "WriteThrottleEvents",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "SystemErrors",
+     "stat": "Sum",
+     "signal": "errors",
+     "per_operation": true
+    },
+    {
+     "metric": "SuccessfulRequestLatency",
+     "stat": "Average",
+     "unit": "Milliseconds",
+     "signal": "latency",
+     "per_operation": true
+    }
+   ]
+  },
+  {
+   "resource": "prod-nightly-report",
+   "kind": "event_rule",
+   "namespace": "AWS/Events",
+   "dims": {
+    "RuleName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Invocations",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "FailedInvocations",
+     "stat": "Sum",
+     "signal": "errors"
+    }
+   ]
+  },
+  {
+   "resource": "prod-create-order",
+   "kind": "lambda_function",
+   "namespace": "AWS/Lambda",
+   "dims": {
+    "FunctionName": {
+     "value": "prod-create-order"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Invocations",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "Errors",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "Throttles",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "Duration",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ConcurrentExecutions",
+     "stat": "Maximum",
+     "signal": "saturation"
+    }
+   ]
+  },
+  {
+   "resource": "prod-fulfil-order",
+   "kind": "lambda_function",
+   "namespace": "AWS/Lambda",
+   "dims": {
+    "FunctionName": {
+     "value": "prod-fulfil-order"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Invocations",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "Errors",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "Throttles",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "Duration",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ConcurrentExecutions",
+     "stat": "Maximum",
+     "signal": "saturation"
+    }
+   ]
+  },
+  {
+   "resource": "prod-get-order",
+   "kind": "lambda_function",
+   "namespace": "AWS/Lambda",
+   "dims": {
+    "FunctionName": {
+     "value": "prod-get-order"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Invocations",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "Errors",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "Throttles",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "Duration",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ConcurrentExecutions",
+     "stat": "Maximum",
+     "signal": "saturation"
+    }
+   ]
+  },
+  {
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "namespace": "AWS/Lambda",
+   "dims": {
+    "FunctionName": {
+     "value": "prod-nightly-report"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "Invocations",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "Errors",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "Throttles",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "Duration",
+     "stat": "p99",
+     "unit": "Milliseconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ConcurrentExecutions",
+     "stat": "Maximum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "AsyncEventsDropped",
+     "stat": "Sum",
+     "signal": "errors",
+     "applies_when": "invoked_async"
+    }
+   ]
+  },
+  {
+   "resource": "prod-alerts",
+   "kind": "sns_topic",
+   "namespace": "AWS/SNS",
+   "dims": {
+    "TopicName": {
+     "value": "prod-alerts"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "NumberOfNotificationsFailed",
+     "stat": "Sum",
+     "signal": "errors"
+    }
+   ]
+  },
+  {
+   "resource": "prod-orders-dlq",
+   "kind": "sqs_queue",
+   "namespace": "AWS/SQS",
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-dlq"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "ApproximateAgeOfOldestMessage",
+     "stat": "Maximum",
+     "unit": "Seconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ApproximateNumberOfMessagesVisible",
+     "stat": "Average",
+     "signal": "saturation"
+    },
+    {
+     "metric": "NumberOfMessagesSent",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfMessagesDeleted",
+     "stat": "Sum",
+     "signal": "traffic"
+    }
+   ]
+  },
+  {
+   "resource": "prod-orders-queue",
+   "kind": "sqs_queue",
+   "namespace": "AWS/SQS",
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-queue"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "ApproximateAgeOfOldestMessage",
+     "stat": "Maximum",
+     "unit": "Seconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "ApproximateNumberOfMessagesVisible",
+     "stat": "Average",
+     "signal": "saturation"
+    },
+    {
+     "metric": "NumberOfMessagesSent",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfMessagesDeleted",
+     "stat": "Sum",
+     "signal": "traffic"
+    }
+   ]
+  }
+ ],
+ "tier2": [
+  {
+   "name": "dependency_errors_stripe",
+   "resource": "Stripe",
+   "kind": "external",
+   "emit": "EMF from the calling code: count of failed calls and call latency, dimension Dependency",
+   "cost": "low",
+   "priority": 1,
+   "reason": "Stripe is outside your IaC; its failures look like your errors.",
+   "suggested_alert": "Stripe error rate above 5% for 10 minutes (ticket)",
+   "status": "suggested (not alerting until you accept it)"
+  },
+  {
+   "name": "business_outcome_count",
+   "applies_when": "not behind_api",
+   "emit": "EMF: count of jobs completed and failed by outcome, dimension Outcome",
+   "cost": "low",
+   "priority": 1,
+   "reason": "A successful invocation is not a successful job.",
+   "suggested_alert": "failed outcomes above your async failure rate for 15 minutes (ticket)",
+   "resource": "prod-fulfil-order",
+   "kind": "lambda_function",
+   "status": "suggested (not alerting until you accept it)"
+  },
+  {
+   "name": "business_outcome_count",
+   "applies_when": "not behind_api",
+   "emit": "EMF: count of jobs completed and failed by outcome, dimension Outcome",
+   "cost": "low",
+   "priority": 1,
+   "reason": "A successful invocation is not a successful job.",
+   "suggested_alert": "failed outcomes above your async failure rate for 15 minutes (ticket)",
+   "resource": "prod-nightly-report",
+   "kind": "lambda_function",
+   "status": "suggested (not alerting until you accept it)"
+  }
+ ],
+ "params": {},
+ "risks": [
+  "prod-nightly-report: invoked asynchronously with no dead-letter queue or failure destination; dropped events are invisible."
+ ],
+ "assumptions": [
+  "deploy_cadence: {\"cadence\": \"daily\", \"markers\": true}"
+ ],
+ "notes": [],
+ "inferred_from_iac": [
+  "dead-letter queues: configured",
+  "regions: 1",
+  "environments: prod",
+  "entry points: prod-orders-api"
+ ],
+ "answers": {
+  "downtime_cost": "revenue",
+  "journeys": [
+   {
+    "name": "Place and track orders",
+    "entrypoint": "prod-orders-api",
+    "routes": [
+     "POST /orders",
+     "GET /orders/{id}"
+    ],
+    "availability_pct": 99.9,
+    "latency_p99_ms": 800
+   }
+  ],
+  "oncall": "24x7",
+  "tooling": {
+   "outputs": [
+    "cloudwatch",
+    "prometheus",
+    "grafana"
+   ],
+   "grafana_datasource": "prometheus",
+   "notify": [
+    {
+     "type": "pagerduty",
+     "target": "orders-oncall"
+    }
+   ]
+  },
+  "rto_rpo": {
+   "rto_minutes": 30,
+   "rpo_minutes": 5
+  },
+  "queue_staleness": {
+   "seconds": 120
+  },
+  "dlq_owner": "ticket",
+  "scheduled_jobs": {
+   "finish_within_minutes": 60,
+   "missed_run": "ticket"
+  },
+  "budget": "small",
+  "traffic_shape": {
+   "shape": "spiky",
+   "error_rate_pct": 0.5,
+   "p99_ms": 450
+  },
+  "dependencies": [
+   "Stripe"
+  ],
+  "deploy_cadence": {
+   "cadence": "daily",
+   "markers": true
+  },
+  "last_incident": {
+   "incident": "fulfilment stalled for 40 minutes after a bad deploy",
+   "noisiest_alert": null
+  }
+ }
+}

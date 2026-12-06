@@ -1,31 +1,99 @@
 # gaugeloom
 
-An observability skill for Claude that reads your real infrastructure code, asks questions chosen from
-what it found, and designs the dashboards, alerts and metrics your stack actually needs, with a
-reason and a responder action behind every alert.
+A Claude skill for DevOps and SRE teams. It reads your AWS infrastructure as code, asks only what
+the code cannot tell it, and designs the alerts, dashboards and metrics your stack needs. Every
+alert comes with a reason and a first action for the responder.
 
-> **Status: pre-alpha.** Nothing is runnable yet. See [docs/PLAN.md](docs/PLAN.md) for the v0.1
-> plan and task list.
+```
+IaC (CloudFormation / CDK / Terraform / OpenTofu)
+  → inventory (resources, relations, routes)      deterministic, offline
+  → at most 10 questions chosen from that inventory
+  → design: SLO burn-rate alerts first, verified AWS metrics next, alert budget enforced
+  → CloudWatch stack  ·  Prometheus rules + YACE  ·  Grafana dashboard  ·  design report
+  → offline checks
+```
 
-## What v0.1 will do
+> **Status: alpha (v0.1.0-alpha.1).** The engine runs end to end on the reference fixtures and the
+> tests pass. The baseline eval and runs on real-world stacks have not been done yet; see
+> [docs/PLAN.md](docs/PLAN.md).
 
-- **Read** CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (from plan JSON).
-- **Ask** a short, dynamic set of questions (at most 10) chosen from what it found: a queue
-  gets a message-age question, a database gets RTO and RPO, a scheduled job gets a missed-run
-  question. It never asks what your IaC already tells it.
-- **Generate**, offline and checked:
-  - a CloudWatch dashboard and alarms,
-  - Prometheus alert rules plus a YACE exporter config,
-  - a Grafana dashboard,
-  - an `observability-design.md` report explaining every alert.
-- Use CloudWatch default metrics first, and suggest custom metrics (with a cost flag) only where
-  defaults miss what matters.
+## Why it exists
+
+Most alert sets are copied from a blog post or switched on as console defaults. They page on CPU
+and miss the queue that stopped moving. gaugeloom starts from what you actually deployed:
+
+- **It reads the IaC, so it asks less.** A stack with a queue gets a staleness question. A
+  database gets RTO and RPO. A cron job gets a missed-run question. A three-tier stack never hears
+  about queues. It never asks what the code already says.
+- **It pages on symptoms.** Journey SLOs get multiwindow burn-rate alerts (14.4x and 6x).
+  Cause alerts become tickets unless the problem is definite and imminent, like a full disk or no
+  healthy targets.
+- **Thresholds come from your stack.** Lambda duration is checked against its timeout. RDS storage
+  alerts at 10% of its allocated size. Queue age uses your staleness answer, replica lag your RPO,
+  and outage windows your RTO.
+- **It has an alert budget.** The default is 15 alerts. Alerts over the budget stay on the
+  dashboard and the report lists them. Alerts that a journey SLO already covers are skipped, with
+  the reason.
+- **Metric names are verified.** Every metric, dimension set and statistic was checked against AWS
+  documentation. The check found three places where AWS's own recommended-alarms page gives
+  dimensions that never receive data: DynamoDB SystemErrors, the ECS Service Connect metrics, and
+  the SNS SMS metrics.
+- **Custom metrics cost money, so they are suggestions only.** Each Tier 2 metric comes with how
+  to emit it and a cost flag. None of them alert until you accept them.
 
 It never touches your AWS account and never applies anything.
 
-## Scope
+## What you get
 
-AWS only for v0.1. Pulumi, Bicep, Kubernetes, Azure, GCP and Datadog are later.
+For the serverless reference stack (API Gateway, 4 Lambda functions, SQS with a DLQ, DynamoDB, a
+nightly schedule), [examples/serverless-api](skills/gaugeloom/examples/serverless-api) contains:
+
+| File | Contents |
+|---|---|
+| `observability-design.md` | 15 alerts (3 page, 12 ticket), each with threshold, reason, first action and source; 4 more held back by the budget; 3 Tier 2 suggestions; one IaC risk (an async Lambda with no DLQ) |
+| `cloudwatch/alarms.yaml` | One deployable CloudFormation stack: alarms, composite SLO alarms, page and ticket SNS topics, dashboard |
+| `prometheus/rules.yaml`, `yace.yaml`, `alertmanager.yaml` | Rules over YACE metrics, exporter config, routing by severity |
+| `grafana/dashboard.json` | SLO row first, then golden signals per resource |
+
+## Use it
+
+Install the plugin, from armory or from this repo but not both:
+
+```
+/plugin marketplace add nubeninja/gaugeloom
+/plugin install gaugeloom@gaugeloom-solo
+```
+
+Then ask Claude something like: *"Design alerts and dashboards for this Terraform stack"*, *"What
+should we monitor in our CDK app?"* or *"Give me SLO alerts for our API"*.
+
+The engine also runs on its own (Python 3.10+, PyYAML):
+
+```bash
+GL="python3 skills/gaugeloom/scripts/run.py"
+terraform plan -out plan.out && terraform show -json plan.out > plan.json   # or: npx cdk synth
+$GL inventory plan.json -o inventory.json
+$GL questions inventory.json -o out          # writes questions.yaml and an answers.yaml template
+$GL design inventory.json out/answers.yaml -o out
+```
+
+## Scope (v0.1)
+
+| | Supported | Later |
+|---|---|---|
+| Input | CloudFormation, CDK (`cdk synth`), Terraform and OpenTofu (plan JSON), basic SAM | Pulumi, Bicep, Kubernetes |
+| Resources | Lambda, SQS, DynamoDB, RDS and Aurora, ALB and target groups, API Gateway REST and HTTP, ECS services, EC2, EventBridge schedules, Step Functions, SNS | EKS, ElastiCache, Kinesis, CloudFront |
+| Output | CloudWatch (CloudFormation), Prometheus with YACE, Grafana | Output in the input's own IaC language, Datadog |
+
+## Develop
+
+```bash
+python -m pytest        # 40 tests: four-format parity, question snapshots, answer sensitivity, budgets, outputs
+ruff check skills tests
+```
+
+How to add a resource type or a question:
+[skills/gaugeloom/references/extending.md](skills/gaugeloom/references/extending.md).
 
 ## License
 

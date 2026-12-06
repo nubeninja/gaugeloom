@@ -1,0 +1,164 @@
+"""Deterministic question selection over inventory facts and the question bank.
+
+The same inventory, hints and answers always give the same questions. Claude only phrases
+and explains them; it never adds, drops or reorders questions on its own.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from . import predicate
+
+DATA = Path(__file__).resolve().parents[2] / "data"
+ROUND1_CAP = 10
+FOLLOWUP_CAP = 5
+LAYER_ORDER = {"core": 0, "resource": 1, "governance": 2, "application": 3, "follow_up": 4}
+OPTIONAL = {"last_incident"}
+
+
+def load_bank(path: Path | None = None) -> list[dict]:
+    bank = yaml.safe_load((path or DATA / "question-bank.yaml").read_text(encoding="utf-8"))["questions"]
+    ids = [q["id"] for q in bank]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate question ids in bank")
+    for q in bank:
+        for key in ("id", "layer", "ask", "changes", "why"):
+            if not q.get(key):
+                raise ValueError(f"question {q.get('id')}: missing {key}")
+        if "default" not in q and "default_from" not in q:
+            raise ValueError(f"question {q['id']}: needs default or default_from")
+        for fu in q.get("follow_ups") or []:
+            if fu["ask_id"] not in ids:
+                raise ValueError(f"question {q['id']}: follow-up {fu['ask_id']} not in bank")
+    return bank
+
+
+def computed_default(name: str, facts: dict) -> Any:
+    if name == "journeys":
+        hint_summaries = {f"{r['method']} {r['path']}": r.get("summary") for r in facts.get("hint_routes", [])}
+        out = []
+        for ep in facts["entrypoints"][:3]:
+            routes = ep["routes"][:3]
+            label = ", ".join(f"{r} ({hint_summaries[r]})" if hint_summaries.get(r) else r for r in routes) or "all traffic"
+            out.append(
+                {
+                    "name": f"{ep['label']}: {label}",
+                    "entrypoint": ep["label"],
+                    "routes": routes,
+                    "availability_pct": 99.9,
+                    "latency_p99_ms": 1000,
+                }
+            )
+        return out
+    if name == "tooling":
+        outputs = ["cloudwatch", "grafana"]
+        if facts.get("has_amp"):
+            outputs.insert(1, "prometheus")
+        return {
+            "outputs": outputs,
+            "grafana_datasource": "prometheus" if facts.get("has_amp") else "cloudwatch",
+            "notify": [{"type": "email", "target": None}],
+        }
+    if name == "environments":
+        envs = facts.get("envs", [])
+        prod = [e for e in envs if "prod" in e.lower() and "preprod" not in e.lower()]
+        return {"alert": prod or envs[:1]}
+    if name == "dependencies":
+        return list(facts.get("hint_services", []))
+    raise ValueError(f"unknown default_from: {name}")
+
+
+def _render(q: dict, facts: dict) -> dict:
+    subjects = facts["subjects"].get(q.get("subject", ""), []) if q.get("subject") else []
+    if q.get("subject") == "envs":
+        subjects = facts.get("envs", [])
+    names = ", ".join(subjects[:4]) + (f" and {len(subjects) - 4} more" if len(subjects) > 4 else "")
+    default = computed_default(q["default_from"], facts) if q.get("default_from") else q["default"]
+    return {
+        "id": q["id"],
+        "layer": q["layer"],
+        "ask": q["ask"].replace("{resource}", names or "this stack"),
+        "subjects": subjects,
+        "default": default,
+        "answer": q.get("answer", "text"),
+        "why": q["why"],
+        "changes": q["changes"],
+    }
+
+
+def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None) -> dict:
+    """Round 1: every applicable question, ranked, capped at 10. The rest use defaults."""
+    bank = bank or load_bank()
+    answered = answered or {}
+    applicable = []
+    for idx, q in enumerate(bank):
+        if q["layer"] == "follow_up":
+            continue
+        if predicate.evaluate(q.get("applies_when"), facts):
+            applicable.append((LAYER_ORDER[q["layer"]], q["id"] in OPTIONAL, idx, q))
+    applicable.sort(key=lambda t: t[:3])
+    asked, assumed = [], []
+    for _, _, _, q in applicable:
+        item = _render(q, facts)
+        if q["id"] in answered:
+            continue
+        (asked if len(asked) < ROUND1_CAP else assumed).append(item)
+    return {
+        "round": 1,
+        "questions": asked,
+        "assumed_defaults": assumed,
+        "not_applicable": sorted(q["id"] for q in bank if q["layer"] != "follow_up" and q["id"] not in {t[3]["id"] for t in applicable}),
+        "inferred_from_iac": inferred(facts),
+    }
+
+
+def follow_ups(answers: dict, bank: list[dict] | None = None, facts: dict | None = None) -> list[dict]:
+    """Round 2: follow-ups unlocked by answers, at most 5, never re-asking an answered id."""
+    bank = bank or load_bank()
+    by_id = {q["id"]: q for q in bank}
+    out = []
+    for q in bank:
+        if q["id"] not in answers:
+            continue
+        ans = answers[q["id"]]
+        names = dict(ans) if isinstance(ans, dict) else {}
+        names["value"] = ans
+        for fu in q.get("follow_ups") or []:
+            try:
+                hit = predicate.evaluate(fu["when"], names)
+            except predicate.PredicateError:
+                hit = False
+            if hit and fu["ask_id"] not in answers and fu["ask_id"] not in [o["id"] for o in out]:
+                out.append(_render(by_id[fu["ask_id"]], facts or {"subjects": {}}))
+    return out[:FOLLOWUP_CAP]
+
+
+def inferred(facts: dict) -> list[str]:
+    """What the inventory already answered, so it is never asked. Shown in the report."""
+    notes = []
+    if facts["has_relational_db"]:
+        notes.append("database Multi-AZ: " + ("yes" if facts["multi_az"] else "no (single-AZ; failover alerts not applicable)"))
+    if facts["has_queue"]:
+        notes.append("dead-letter queues: " + ("configured" if facts["queue_has_dlq"] else "none"))
+        if facts["queue_missing_dlq"]:
+            notes.append("at least one queue has no dead-letter queue (flagged as a design risk)")
+    notes.append(f"regions: {facts['regions_count']}")
+    notes.append("environments: " + (", ".join(facts["envs"]) if facts["envs"] else "not tagged (one environment assumed)"))
+    if facts["entrypoints"]:
+        notes.append("entry points: " + ", ".join(e["label"] for e in facts["entrypoints"]))
+    if facts["existing_alarm_count"]:
+        notes.append(f"existing alarms in IaC: {facts['existing_alarm_count']} (kept; duplicates are not generated)")
+    if facts["has_autoscaling"]:
+        notes.append("autoscaling: configured")
+    return notes
+
+
+def answers_template(selection: dict) -> dict:
+    """A ready-to-edit answers file: every asked and assumed question with its default."""
+    doc = {q["id"]: q["default"] for q in selection["questions"]}
+    doc.update({q["id"]: q["default"] for q in selection["assumed_defaults"]})
+    return doc

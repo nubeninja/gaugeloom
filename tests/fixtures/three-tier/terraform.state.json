@@ -1,0 +1,230 @@
+{
+ "format_version": "1.0",
+ "terraform_version": "1.9.8",
+ "values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_lb.web",
+     "mode": "managed",
+     "type": "aws_lb",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:loadbalancer/app/prod-web-alb/50dc6c495c0c9188",
+      "id": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:loadbalancer/app/prod-web-alb/50dc6c495c0c9188",
+      "arn_suffix": "app/prod-web-alb/50dc6c495c0c9188",
+      "name": "prod-web-alb",
+      "load_balancer_type": "application",
+      "internal": false,
+      "dns_name": "prod-web-alb-1.eu-west-1.elb.amazonaws.com",
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_lb_target_group.web",
+     "mode": "managed",
+     "type": "aws_lb_target_group",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/prod-web-tg/73e2d6bc24d8a067",
+      "id": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/prod-web-tg/73e2d6bc24d8a067",
+      "arn_suffix": "targetgroup/prod-web-tg/73e2d6bc24d8a067",
+      "name": "prod-web-tg",
+      "protocol": "HTTP",
+      "port": 8080,
+      "target_type": "ip",
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_lb_listener.https",
+     "mode": "managed",
+     "type": "aws_lb_listener",
+     "name": "https",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:listener/app/prod-web-alb/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "id": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:listener/app/prod-web-alb/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "port": 443,
+      "protocol": "HTTPS",
+      "load_balancer_arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:loadbalancer/app/prod-web-alb/50dc6c495c0c9188",
+      "default_action": [
+       {
+        "type": "forward",
+        "target_group_arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/prod-web-tg/73e2d6bc24d8a067"
+       }
+      ]
+     }
+    },
+    {
+     "address": "aws_ecs_cluster.main",
+     "mode": "managed",
+     "type": "aws_ecs_cluster",
+     "name": "main",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:ecs:eu-west-1:123456789012:cluster/prod-cluster",
+      "id": "arn:aws:ecs:eu-west-1:123456789012:cluster/prod-cluster",
+      "name": "prod-cluster",
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_cloudwatch_log_group.web",
+     "mode": "managed",
+     "type": "aws_cloudwatch_log_group",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:logs:eu-west-1:123456789012:log-group:/ecs/prod-web",
+      "id": "/ecs/prod-web",
+      "name": "/ecs/prod-web",
+      "retention_in_days": 0
+     }
+    },
+    {
+     "address": "aws_ecs_service.web",
+     "mode": "managed",
+     "type": "aws_ecs_service",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "arn:aws:ecs:eu-west-1:123456789012:service/prod-cluster/prod-web",
+      "name": "prod-web",
+      "cluster": "arn:aws:ecs:eu-west-1:123456789012:cluster/prod-cluster",
+      "launch_type": "FARGATE",
+      "desired_count": 3,
+      "load_balancer": [
+       {
+        "target_group_arn": "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/prod-web-tg/73e2d6bc24d8a067",
+        "container_name": "web",
+        "container_port": 8080,
+        "elb_name": ""
+       }
+      ],
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_appautoscaling_target.web",
+     "mode": "managed",
+     "type": "aws_appautoscaling_target",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "service/prod-cluster/prod-web",
+      "resource_id": "service/prod-cluster/prod-web",
+      "max_capacity": 12,
+      "min_capacity": 3,
+      "scalable_dimension": "ecs:service:DesiredCount",
+      "service_namespace": "ecs"
+     }
+    },
+    {
+     "address": "aws_db_instance.main",
+     "mode": "managed",
+     "type": "aws_db_instance",
+     "name": "main",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:rds:eu-west-1:123456789012:db:prod-db",
+      "id": "db-4WQGQ5YQHTJYXJ4QZ2ZQXN7VBM",
+      "identifier": "prod-db",
+      "engine": "postgres",
+      "instance_class": "db.r6g.large",
+      "allocated_storage": 200,
+      "multi_az": true,
+      "endpoint": "prod-db.abc123.eu-west-1.rds.amazonaws.com:5432",
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_sns_topic.alerts",
+     "mode": "managed",
+     "type": "aws_sns_topic",
+     "name": "alerts",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:sns:eu-west-1:123456789012:prod-web-alerts",
+      "id": "arn:aws:sns:eu-west-1:123456789012:prod-web-alerts",
+      "name": "prod-web-alerts",
+      "fifo_topic": false,
+      "tags": {
+       "Environment": "prod",
+       "Team": "web"
+      },
+      "tags_all": {
+       "Environment": "prod",
+       "Team": "web"
+      }
+     }
+    },
+    {
+     "address": "aws_cloudwatch_metric_alarm.db_cpu",
+     "mode": "managed",
+     "type": "aws_cloudwatch_metric_alarm",
+     "name": "db_cpu",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:cloudwatch:eu-west-1:123456789012:alarm:prod-db-cpu",
+      "id": "prod-db-cpu",
+      "alarm_name": "prod-db-cpu",
+      "namespace": "AWS/RDS",
+      "metric_name": "CPUUtilization",
+      "threshold": 80,
+      "dimensions": {
+       "DBInstanceIdentifier": "prod-db"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

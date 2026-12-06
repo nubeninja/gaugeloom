@@ -53,7 +53,7 @@ Unknown names raise an error, so typos fail loudly. Never replace it with `eval`
 ## Fixtures
 
 The plan JSON fixtures are built by `tests/fixtures/tfplan.py` in the `terraform show -json`
-format. The CDK fixtures are built by `tests/fixtures/cdk_from_cfn.py`, which reproduces what
+format; the state fixture by `tests/fixtures/tfstate.py`. The CDK fixtures are built by `tests/fixtures/cdk_from_cfn.py`, which reproduces what
 `cdk synth` does:
 
 - hashed logical IDs

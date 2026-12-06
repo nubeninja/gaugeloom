@@ -1,6 +1,6 @@
 ---
 name: gaugeloom
-description: This skill should be used when the user has AWS infrastructure as code (CloudFormation, CDK, Terraform or OpenTofu plan JSON, SAM) and asks "what should I monitor in this stack", "design alerts for my Terraform", "create CloudWatch alarms from my template", "add observability to this CDK app", "give me SLO alerts and a Grafana dashboard for this stack", or wants alarms, dashboards or Prometheus rules generated from it. Not for general Grafana, PromQL or CloudWatch help without IaC.
+description: Design AWS monitoring from infrastructure code. Generates CloudWatch alarms, dashboards, SLO burn-rate alerts, Grafana dashboards and Prometheus rules for a Terraform, OpenTofu, CloudFormation, CDK or SAM repo, after a short interview and a dashboard preview. Use when the user asks what to monitor in a stack or repo, or wants alerts, alarms, dashboards or observability for their infrastructure, even when the repo only has .tf files. Not for general Grafana, PromQL or CloudWatch help with no infrastructure code.
 version: 0.1.0-alpha.1
 ---
 
@@ -18,7 +18,13 @@ runs it, conducts the interview, and explains the result.
   `sam deploy` or anything that changes infrastructure. Generate files; the user deploys them.
 - Never edit the user's IaC files without approval. `iac-patch/` is a proposal; apply only
   the items the user approves, then show the diff.
-- Never parse HCL. Terraform and OpenTofu are read from plan JSON only.
+- Never parse HCL. Terraform and OpenTofu are read from state JSON or plan JSON only.
+- Never finish a run without the round-1 interview, unless the user explicitly says to use
+  defaults. A missing plan or state is not a reason to skip it: the core questions need no IaC.
+- Never design from memory. If the engine cannot run, say why and what file would let it run.
+  Do not hand-write alarms, thresholds or a dashboard mock in its place; if the user insists on
+  a sketch, use only metric names from `data/metric-map.yaml` and label it "not engine-checked".
+- Every run that reaches design shows the preview (`preview/dashboard.html`) before any code.
 - Never guess unresolved values (generated names, ARNs, IDs). The engine turns them into
   stack parameters; pass them on to the user as such.
 - Never add, drop or reorder interview questions by hand. Selection is deterministic code.
@@ -33,16 +39,33 @@ All commands run from any directory with Python 3.10+ and PyYAML:
 ```bash
 GL="python3 <directory of this SKILL.md>/scripts/run.py"   # installed plugin: ${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom
 $GL inventory <iac...> -o inventory.json           # read IaC
+$GL questions --no-iac -o out                      # core questions, before the IaC is read
 $GL questions inventory.json -o out [--hints openapi.yaml README.md]
-$GL questions inventory.json -o out --answers out/answers.yaml   # round-2 follow-ups
-$GL design inventory.json out/answers.yaml -o out [--budget 15]  # generate + check
+$GL questions inventory.json -o out --answers out/answers.yaml   # follow-ups + questions the IaC adds
+$GL design inventory.json out/answers.yaml -o out --preview      # review files only
+$GL design inventory.json out/answers.yaml -o out [--budget 15]  # after approval: code + check
 $GL check out                                      # re-run offline checks
-$GL all <iac...> --answers answers.yaml -o out     # inventory + design + check in one step
+$GL all <iac...> --answers answers.yaml -o out     # inventory + preview + check (add --approved for code)
 ```
 
 If Python 3.10+ or PyYAML is missing, ask the user before installing anything.
 
 ## Workflow
+
+### 0. First message: core questions and the IaC file together
+
+Start every run the same way, before reading any IaC. Run `questions --no-iac -o out` and,
+in one message:
+
+- ask the core round-1 questions from `out/questions.yaml`, exactly as selected, each with its
+  default and one-line why. `dashboard_home` comes first: where the dashboards should live
+  (CloudWatch, Grafana on EC2, self-hosted Grafana, Grafana Cloud). Never assume CloudWatch
+  without asking;
+- ask for the IaC file the engine needs (step 1), if it is not already in the repo.
+
+The user can answer the questions while producing the file, or say "defaults are fine".
+Write the answers into `out/answers.yaml` (see step 3). If the user says to skip the plan or
+state, keep going with the interview and tell them plainly what the engine needs to design.
 
 ### 1. Get machine-readable IaC
 
@@ -52,11 +75,17 @@ Identify the input format and get the file the engine reads:
 |---|---|---|
 | CloudFormation | the template (YAML or JSON) | already a file |
 | CDK | the `cdk.out` directory | `npx cdk synth` |
-| Terraform | plan JSON | `terraform plan -out plan.out && terraform show -json plan.out > plan.json` |
-| OpenTofu | plan JSON, plus `--format opentofu` | same with `tofu` |
+| Terraform (applied) | state JSON | `terraform show -json > state.json` (no plan, no provider calls) |
+| Terraform (not applied yet) | plan JSON | `terraform plan -out plan.out && terraform show -json plan.out > plan.json` |
+| OpenTofu | state or plan JSON, plus `--format opentofu` | same with `tofu` |
 | SAM | the template (read directly; warns about implicit resources) | `sam build` output is better |
 
-`terraform show -json` on an existing plan is safe to run. Ask before `terraform plan` (it
+Prefer state JSON for a stack that is already applied: it needs no plan and makes no
+provider calls. With a local state (`terraform.tfstate`, `terraform.tfstate.d/`) it needs no
+credentials; with a remote backend (S3 and others) it reads the state there, so ask first.
+State output may contain secrets: write it to a scratch folder, not the repo. A state gives
+relations matched by value and lacks resources not yet applied; the inventory warns about
+both. `terraform show -json` on an existing plan is safe to run. Ask before `terraform plan` (it
 needs credentials and reads state) and before `cdk synth` (it runs app code, and context
 lookups such as `Vpc.fromLookup` call AWS unless `cdk.context.json` already holds them); the
 user runs them or gives an explicit go-ahead. Pass CloudFormation parameter values with `--param Key=Value` when defaults
@@ -71,13 +100,19 @@ environments, `unresolved`, `unsupported`, `existing_alarms` and `observability`
 log groups, and signals such as X-Ray, Container Insights, canaries, metric streams, and
 Datadog, New Relic or OpenTelemetry agents and providers). Tell the user in two or three lines
 what was found, including the observability already there, and name anything unsupported (it
-will not be monitored) or unresolved (it becomes a parameter). Do not continue on an empty
-inventory; check the file and format instead.
+will not be monitored) or unresolved (it becomes a parameter). Do not design from an empty
+inventory; check the file and format instead. The interview still goes ahead (step 0).
 
-### 3. Run the interview (one message, at most 10 questions)
+### 3. Finish the interview (at most 10 questions in round 1, all told)
 
-Run `questions`, with `--hints` when the repository has an OpenAPI file or a README that names
-external services. Read `out/questions.yaml` and present round 1 exactly as selected:
+The core questions went out in step 0. Once the inventory exists, run
+`questions inventory.json --answers out/answers.yaml` (with `--hints` when the repository has an
+OpenAPI file or a README that names external services). It writes `out/questions-round2.yaml`
+with the follow-ups unlocked by the answers and, under `from_iac`, the questions the IaC made
+applicable, within what is left of the cap of 10; it also adds their defaults to
+`out/answers.yaml`. Ask them in one message. If the run started from an inventory you already
+had, `questions inventory.json` gives the whole round 1 at once. Present questions exactly as
+selected:
 
 - One message, grouped by layer (core first), each question with its default and its one-line
   "why I'm asking". Show defaults so the user can answer "defaults are fine".
@@ -103,10 +138,11 @@ and say clearly that every answer is an assumption listed in the report.
 When the inventory has no region (CloudFormation and CDK), ask for it in the round-1 message
 and pass `--region`.
 
-**Preview first.** Run `design --preview`. It writes only the review files (`preview/dashboard.html`,
-`metrics-and-alerts.md`, `observability-design.md`, `design.json`): the preview is drawn as the tool the
-user chose in `dashboard_home` (CloudWatch console look, or Grafana on EC2, self-hosted or Cloud). Show
-the user `preview/dashboard.html` and ask them to review it. They can edit any threshold, severity or
+**Preview first, always.** Run `design --preview` (or `all` without `--approved`). It writes only the
+review files (`preview/dashboard.html`, `metrics-and-alerts.md`, `observability-design.md`, `design.json`):
+the preview is drawn as the tool the user chose in `dashboard_home` (CloudWatch console look, or Grafana on
+EC2, self-hosted or Cloud). Open the page for the user (`open` on macOS, `xdg-open` on Linux, the path the
+command prints) and lead your reply with it: one line on what it shows, then ask them to review it. They can edit any threshold, severity or
 on/off in the page and press Export edits to get `edits.json`. No code is generated until they approve.
 
 **Edits and learning.** When the user brings `edits.json`, run `learn OUT edits.json`; it writes
@@ -117,7 +153,7 @@ Ask once whether to learn from the change: if yes, add `--generalize` so every a
 resource type and metric follows it. Then re-run `design --preview` and show the page again.
 Edits are limited to threshold, severity and on/off, so no unverified metric name can enter.
 
-**After approval,** run `design` (no `--preview`). It writes:
+**After approval,** run `design` (no `--preview`, or `all --approved`). It writes:
 
 - `cloudwatch/alarms.yaml`: one CloudFormation stack with alarms, composite SLO alarms, page
   and ticket SNS topics, and the dashboard; `cloudwatch/dashboard.json` standalone

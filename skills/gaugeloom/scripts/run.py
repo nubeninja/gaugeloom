@@ -2,11 +2,12 @@
 """gaugeloom command line. Offline only: reads IaC files, never calls AWS.
 
 run.py inventory IAC... [--format opentofu] [--param KEY=VALUE] -o inventory.json
-run.py questions inventory.json [--hints openapi.yaml README.md] [--answers answers.yaml] -o OUT_DIR
+run.py questions (inventory.json | --no-iac) [--hints openapi.yaml README.md] [--answers answers.yaml] -o OUT_DIR
 run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15] [--preview] [--force]
 run.py learn OUT_DIR edits.json [--generalize]       (edits.json comes from the preview's Export edits button)
 run.py check OUT_DIR
-run.py all IAC... --answers answers.yaml -o OUT_DIR      (inventory + design + check)
+run.py all IAC... --answers answers.yaml -o OUT_DIR [--approved]
+                                                     (inventory + design + check; preview only unless --approved)
 """
 
 from __future__ import annotations
@@ -40,17 +41,35 @@ def cmd_inventory(args) -> int:
 
 
 def cmd_questions(args) -> int:
-    inv = json.loads(Path(args.inventory).read_text())
+    if args.no_iac == (args.inventory is not None):
+        print("error: pass an inventory.json or --no-iac (core questions before the IaC is read), not both", file=sys.stderr)
+        return 2
+    inv = inventory.empty() if args.no_iac else json.loads(Path(args.inventory).read_text())
     h = hints.read_hints(args.hints or [])
     fa = facts.compute(inv, h)
     fa["tier2_suggestion_count"] = len(design.tier2_candidates(inv, design.load_map()))
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     if args.answers:
-        answers = yaml.safe_load(Path(args.answers).read_text()) or {}
+        apath = Path(args.answers)
+        answers = yaml.safe_load(apath.read_text()) or {}
         fus = questions.follow_ups(answers, facts=fa)
-        (out / "questions-round2.yaml").write_text(generate.dump_yaml({"round": 2, "questions": fus}))
-        print(f"round 2: {len(fus)} follow-up question(s) -> {out / 'questions-round2.yaml'}")
+        # Questions the IaC made applicable after an early --no-iac round, within what is left of the cap of 10.
+        settled = {k for k in answers if not k.startswith("_")}
+        new = questions.select(fa, answered=settled, cap=max(0, questions.ROUND1_CAP - len(settled))) if not args.no_iac else None
+        if new and (new["questions"] or new["assumed_defaults"]):
+            added = questions.answers_template(new)
+            answers.update(added)
+            answers["_unanswered"] = sorted(set(answers.get("_unanswered") or []) | set(added))
+            apath.write_text(generate.dump_yaml(answers))
+        doc = {"round": 2, "questions": fus}
+        if new:
+            doc.update(
+                {"from_iac": new["questions"], "assumed_defaults": new["assumed_defaults"], "inferred_from_iac": new["inferred_from_iac"]}
+            )
+        (out / "questions-round2.yaml").write_text(generate.dump_yaml(doc))
+        n_new = len(new["questions"]) if new else 0
+        print(f"round 2: {len(fus)} follow-up(s), {n_new} question(s) from the IaC -> {out / 'questions-round2.yaml'}")
         return 0
     sel = questions.select(fa)
     (out / "questions.yaml").write_text(generate.dump_yaml(sel))
@@ -105,7 +124,12 @@ def _design(
     )
     for f in written:
         print(f"  wrote {out / f}")
-    return _check(out)
+    rc = _check(out)
+    if preview:
+        dash = (out / "preview" / "dashboard.html").resolve()
+        print(f"preview: {dash}")
+        print("next: open the preview for the user and ask for approval; no code is written until they approve")
+    return rc
 
 
 def cmd_design(args) -> int:
@@ -147,7 +171,8 @@ def cmd_check(args) -> int:
 
 def cmd_all(args) -> int:
     inv = _inv(args)
-    return _design(inv, args.answers, Path(args.output), args.budget, args.region)
+    # The preview is the approval gate: code is written only with --approved.
+    return _design(inv, args.answers, Path(args.output), args.budget, args.region, preview=not args.approved, force=args.force)
 
 
 def main(argv=None) -> int:
@@ -155,7 +180,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def iac_args(sp):
-        sp.add_argument("iac", nargs="+", help="CloudFormation template, cdk.out directory, or Terraform/OpenTofu plan JSON")
+        sp.add_argument("iac", nargs="+", help="CloudFormation template, cdk.out directory, or Terraform/OpenTofu plan or state JSON")
         sp.add_argument("--format", choices=["opentofu"], help="label a plan JSON as OpenTofu")
         sp.add_argument("--param", action="append", help="CloudFormation parameter value KEY=VALUE (overrides defaults)")
 
@@ -165,7 +190,8 @@ def main(argv=None) -> int:
     sp.set_defaults(fn=cmd_inventory)
 
     sp = sub.add_parser("questions")
-    sp.add_argument("inventory")
+    sp.add_argument("inventory", nargs="?")
+    sp.add_argument("--no-iac", action="store_true", help="ask the core questions now, before the IaC is read")
     sp.add_argument("--hints", nargs="*")
     sp.add_argument("--answers", help="answers.yaml from round 1, to compute follow-ups")
     sp.add_argument("-o", "--output", default="gaugeloom-out")
@@ -197,6 +223,8 @@ def main(argv=None) -> int:
     sp.add_argument("-o", "--output", default="gaugeloom-out")
     sp.add_argument("--budget", type=int)
     sp.add_argument("--region", help="AWS region when the IaC does not pin one (CloudFormation, CDK)")
+    sp.add_argument("--approved", action="store_true", help="the user approved the preview: write the code too")
+    sp.add_argument("--force", action="store_true", help="overwrite generated files even if you edited them")
     sp.set_defaults(fn=cmd_all)
 
     args = p.parse_args(argv)

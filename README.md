@@ -84,17 +84,18 @@ The engine also runs on its own (Python 3.10+, PyYAML):
 
 ```bash
 GL="python3 skills/gaugeloom/scripts/run.py"
-terraform plan -out plan.out && terraform show -json plan.out > plan.json   # or: npx cdk synth
-$GL inventory plan.json -o inventory.json
+terraform show -json > state.json           # applied stack; or a plan JSON, or: npx cdk synth
+$GL inventory state.json -o inventory.json
 $GL questions inventory.json -o out          # writes questions.yaml and an answers.yaml template
-$GL design inventory.json out/answers.yaml -o out
+$GL design inventory.json out/answers.yaml -o out --preview   # review preview/dashboard.html
+$GL design inventory.json out/answers.yaml -o out             # after approval: the code
 ```
 
 ## Scope (v0.1)
 
 | | Supported | Later |
 |---|---|---|
-| Input | CloudFormation, CDK (`cdk synth`), Terraform and OpenTofu (plan JSON), basic SAM | Pulumi, Bicep, Kubernetes |
+| Input | CloudFormation, CDK (`cdk synth`), Terraform and OpenTofu (state or plan JSON), basic SAM | Pulumi, Bicep, Kubernetes |
 | Resources | Lambda, SQS, DynamoDB, RDS and Aurora, ALB and target groups, API Gateway REST and HTTP, ECS services, EC2, EventBridge schedules, Step Functions, SNS | EKS, ElastiCache, Kinesis, CloudFront |
 | Output | CloudWatch (CloudFormation), Prometheus with YACE, Grafana | Output in the input's own IaC language, Datadog |
 

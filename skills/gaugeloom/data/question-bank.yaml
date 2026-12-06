@@ -22,6 +22,15 @@
 
 questions:
   # ---- core: IaC can never know these ----
+  - id: dashboard_home
+    layer: core
+    applies_when: "not has_amg"
+    ask: "Where should the dashboards live: CloudWatch, Grafana on an EC2 instance, Grafana self-hosted on your own machine or cluster, or Grafana Cloud? I will draw a sample of that tool for you to review before any code is written."
+    default: cloudwatch
+    answer: "one of: cloudwatch | grafana_ec2 | grafana_self_hosted | grafana_cloud"
+    changes: "Preview look (CloudWatch console or Grafana); which dashboard file is generated (CloudWatch dashboard or Grafana dashboard, so grafana_* adds the grafana output); Grafana data-source setup notes (EC2 instance role, local credentials, or an IAM user for Grafana Cloud)"
+    why: "You approve a picture of the real tool, then it becomes code."
+
   - id: downtime_cost
     layer: core
     applies_when: ""
@@ -54,15 +63,6 @@ questions:
     why: "Every page must be urgent and actionable; the rest become tickets."
     follow_ups:
       - {when: "value == 'nobody'", ask_id: digest_only}
-
-  - id: dashboard_home
-    layer: core
-    applies_when: "not has_amg"
-    ask: "Where should the dashboards live: CloudWatch, Grafana on an EC2 instance, Grafana self-hosted on your own machine or cluster, or Grafana Cloud? I will draw a sample of that tool for you to review before any code is written."
-    default: cloudwatch
-    answer: "one of: cloudwatch | grafana_ec2 | grafana_self_hosted | grafana_cloud"
-    changes: "Preview look (CloudWatch console or Grafana); which dashboard file is generated (CloudWatch dashboard or Grafana dashboard, so grafana_* adds the grafana output); Grafana data-source setup notes (EC2 instance role, local credentials, or an IAM user for Grafana Cloud)"
-    why: "You approve a picture of the real tool, then it becomes code."
 
   - id: tooling
     layer: core

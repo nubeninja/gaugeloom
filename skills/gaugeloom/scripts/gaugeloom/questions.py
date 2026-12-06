@@ -152,6 +152,11 @@ def inferred(facts: dict) -> list[str]:
         notes.append("entry points: " + ", ".join(e["label"] for e in facts["entrypoints"]))
     if facts["existing_alarm_count"]:
         notes.append(f"existing alarms in IaC: {facts['existing_alarm_count']} (kept; duplicates are not generated)")
+    found = facts.get("subjects", {}).get("existing_obs") or []
+    if found:
+        notes.append("existing observability in IaC: " + "; ".join(found))
+    elif "has_existing_observability" in facts:
+        notes.append("existing observability in IaC: none found (alarms, dashboards, agents, tracing)")
     if facts["has_autoscaling"]:
         notes.append("autoscaling: configured")
     return notes

@@ -83,6 +83,19 @@
      "sensitive_values": {}
     },
     {
+     "address": "aws_cloudwatch_log_group.web",
+     "mode": "managed",
+     "type": "aws_cloudwatch_log_group",
+     "name": "web",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "name": "/ecs/prod-web",
+      "retention_in_days": 0
+     },
+     "sensitive_values": {}
+    },
+    {
      "address": "aws_ecs_service.web",
      "mode": "managed",
      "type": "aws_ecs_service",
@@ -300,6 +313,29 @@
       "Environment": "prod",
       "Team": "web"
      }
+    },
+    "after_unknown": {
+     "arn": true,
+     "id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "aws_cloudwatch_log_group.web",
+   "mode": "managed",
+   "type": "aws_cloudwatch_log_group",
+   "name": "web",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "name": "/ecs/prod-web",
+     "retention_in_days": 0
     },
     "after_unknown": {
      "arn": true,
@@ -556,6 +592,22 @@
      "expressions": {
       "name": {
        "constant_value": "prod-cluster"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_cloudwatch_log_group.web",
+     "mode": "managed",
+     "type": "aws_cloudwatch_log_group",
+     "name": "web",
+     "provider_config_key": "aws",
+     "expressions": {
+      "name": {
+       "constant_value": "/ecs/prod-web"
+      },
+      "retention_in_days": {
+       "constant_value": 0
       }
      },
      "schema_version": 0

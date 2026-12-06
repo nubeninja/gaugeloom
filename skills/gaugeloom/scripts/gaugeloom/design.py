@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from . import facts as factmod
-from . import predicate, questions
+from . import improve, predicate, questions
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 DEFAULT_ALERT_BUDGET = 15
@@ -92,7 +92,8 @@ def schedule_period(expr: Any) -> int:
 
 
 class Designer:
-    def __init__(self, inv: dict, answers: dict, mmap: dict | None = None, alert_budget: int | None = None):
+    def __init__(self, inv: dict, answers: dict, mmap: dict | None = None, alert_budget: int | None = None, overrides: dict | None = None):
+        self.overrides = overrides or {}
         self.inv = inv
         self.answers = answers or {}
         self.mmap = mmap or load_map()
@@ -102,6 +103,7 @@ class Designer:
         self.alert_budget = alert_budget or DEFAULT_ALERT_BUDGET
         self.notes: list[str] = []
         self.assumptions: list[str] = list(self.answers.get("_assumed", []))
+        self.existing_matches: list[dict] = []
 
     # ---- policy from answers ----
 
@@ -137,11 +139,15 @@ class Designer:
             out[dim] = self._dim_value(res, dim, source)
         return out
 
+    def _owned(self, d: dict, res: dict) -> dict:
+        """Mark which IaC resource a dimension value comes from, so an IaC patch can reference it."""
+        return {**d, "owner": res["id"], "owner_kind": res["kind"]}
+
     def _dim_value(self, res: dict, dim: str, source: str) -> dict:
         if source == "name":
             if res["name"]:
-                return {"value": res["name"]}
-            return self._param(res, dim, f"{dim} of {res['label']} (generated name; read it from the deployed stack)")
+                return self._owned({"value": res["name"]}, res)
+            return self._owned(self._param(res, dim, f"{dim} of {res['label']} (generated name; read it from the deployed stack)"), res)
         if source == "stage":
             stages = res["props"].get("stages") or []
             if stages and "stage_assumed" not in res["flags"]:
@@ -150,8 +156,9 @@ class Designer:
         if source == "cluster":
             cl = next((self.ids[r["to"]] for r in self.inv["relations"] if r["rel"] == "runs_on" and r["from"] == res["id"]), None)
             if cl and cl["name"]:
-                return {"value": cl["name"]}
-            return self._param(res, dim, f"ECS cluster name for {res['label']}")
+                return self._owned({"value": cl["name"]}, cl)
+            out = self._param(res, dim, f"ECS cluster name for {res['label']}")
+            return self._owned(out, cl) if cl else out
         if source.startswith("static:"):
             return {"value": source.split(":", 1)[1]}
         if source == "lb_of_tg":
@@ -172,7 +179,7 @@ class Designer:
             return self._param(res, dim, f"LoadBalancer full name for target group {res['label']}")
         if source.startswith("param:"):
             hint = source.split(":", 1)[1]
-            return self._param(res, dim, f"{dim} of {res['label']}: {hint}")
+            return self._owned(self._param(res, dim, f"{dim} of {res['label']}: {hint}"), res)
         raise ValueError(f"unknown dimension source {source}")
 
     def _param(self, res: dict, dim: str, description: str, default: Any = None) -> dict:
@@ -281,7 +288,10 @@ class Designer:
     def design(self) -> dict:
         alerts, dashboards, skipped = [], [], []
         envs = self.alerting_envs()
-        existing = {(a.get("namespace"), a.get("metric"), t) for a in self.inv.get("existing_alarms") or [] for t in a.get("targets") or []}
+        existing = {
+            (a.get("namespace"), a.get("metric"), t): a for a in self.inv.get("existing_alarms") or [] for t in a.get("targets") or []
+        }
+        external = self.external_alerts()
 
         for res in self.inv["resources"]:
             spec = self.mmap["kinds"].get(res["kind"])
@@ -303,9 +313,24 @@ class Designer:
             for alarm in spec.get("alarms") or []:
                 if not predicate.evaluate(alarm.get("applies_when"), names):
                     continue
-                if (spec["namespace"], alarm["metric"], res["id"]) in existing:
+                key = (spec["namespace"], alarm["metric"], res["id"])
+                if key in existing:
                     skipped.append(
                         {"resource": res["label"], "alarm": alarm["id"], "why": "an alarm on this metric already exists in your IaC"}
+                    )
+                    value, why, _ = self.threshold(res, alarm)
+                    self.existing_matches.append(
+                        {"existing": existing[key], "resource": res, "alarm": alarm, "threshold": value, "threshold_why": why}
+                    )
+                    continue
+                ext = self.external_match(external, res, alarm)
+                if ext and self.external_mode == "complement":
+                    skipped.append(
+                        {
+                            "resource": res["label"],
+                            "alarm": alarm["id"],
+                            "why": f"already alerted outside the IaC ({ext}, from your answer)",
+                        }
                     )
                     continue
                 if envs is not None and res.get("env") and res["env"] not in envs:
@@ -342,6 +367,8 @@ class Designer:
                         "id": f"{_slug(res['label'])}-{alarm['id'].replace('_', '-')}",
                         "title": alarm["title"].format(resource=res["label"]),
                         "resource": res["label"],
+                        "resource_id": res["id"],
+                        "retire_external": ext if ext and self.external_mode == "replace" else None,
                         "kind": res["kind"],
                         "type": alarm.get("type", "metric"),
                         "namespace": spec["namespace"],
@@ -369,13 +396,15 @@ class Designer:
                 )
 
         alerts.extend(self.slo_alerts())
+        alerts = self.apply_overrides(alerts)
         if not self.inv.get("regions"):
             self.notes.append(
                 "The IaC does not pin a region (normal for CloudFormation and CDK). YACE and the standalone dashboard use us-east-1 until you pass --region or edit prometheus/yace.yaml; the CloudWatch stack uses the region you deploy it to."
             )
         kept, dropped = self.apply_budget(alerts)
         t2 = self.tier2()
-        return {
+        journeys = self.journeys()
+        result = {
             "schema_version": 1,
             "stack": self.stack_name(),
             "region": (self.inv.get("regions") or [None])[0],
@@ -383,10 +412,12 @@ class Designer:
             "criticality": self.criticality,
             "oncall": self.oncall,
             "alert_budget": self.alert_budget,
-            "outputs": _get(self.answers, "tooling.outputs", ["cloudwatch", "grafana"]),
+            "platform": self.platform,
+            "outputs": self.outputs,
+            "overrides": self.overrides,
             "grafana_datasource": _get(self.answers, "tooling.grafana_datasource", "cloudwatch"),
             "notify": _get(self.answers, "tooling.notify", [{"type": "email", "target": None}]),
-            "journeys": self.journeys(),
+            "journeys": journeys,
             "alerts": kept,
             "dropped_for_budget": dropped,
             "skipped": skipped,
@@ -398,7 +429,89 @@ class Designer:
             "notes": self.notes,
             "inferred_from_iac": questions.inferred(self.facts),
             "answers": {k: v for k, v in self.answers.items() if not k.startswith("_")},
+            "iac_format": (self.inv.get("source") or {}).get("format"),
+            "integration": self.integration,
+            "existing": {
+                "found": self.facts["has_existing_observability"],
+                "summary": self.facts["subjects"]["existing_obs"],
+                "tools": self.facts["existing_tools"],
+                "outside_iac": _get(self.answers, "observability_outside_iac.tools", []) or [],
+                "external_mode": self.external_mode,
+            },
         }
+        result["improvements"] = improve.build(self, result)
+        return result
+
+    # ---- where dashboards live, and the user's edits ----
+
+    @property
+    def platform(self) -> str:
+        if self.facts["has_amg"]:
+            return "amg"
+        return str(self.answers.get("dashboard_home") or "cloudwatch")
+
+    @property
+    def outputs(self) -> list[str]:
+        outs = list(_get(self.answers, "tooling.outputs", ["cloudwatch", "grafana"]))
+        # The dashboard_home answer wins, so the two answers can never contradict.
+        need = "cloudwatch" if self.platform == "cloudwatch" else "grafana"
+        return outs if need in outs else outs + [need]
+
+    def apply_overrides(self, alerts: list[dict]) -> list[dict]:
+        """The user's edits (overrides.yaml): learned rules first, then per-alert edits. Edited alerts
+        are exempt from the budget. Only threshold, severity and disabled can change, so an edit can
+        never introduce a metric name the map has not verified."""
+        ov = self.overrides or {}
+        out = []
+        for a in alerts:
+            for rule in ov.get("rules") or []:
+                if rule.get("kind") == a["kind"] and rule.get("metric") == a.get("metric") and a["type"] == "metric":
+                    if rule.get("threshold_scale"):
+                        a["threshold"] = round(a["threshold"] * float(rule["threshold_scale"]), 4)
+                        a["user_set"] = True
+                    if rule.get("severity"):
+                        a["severity"], a["user_set"] = rule["severity"], True
+            edit = (ov.get("alerts") or {}).get(a["id"]) or {}
+            if edit.get("disabled"):
+                self.notes.append(f"{a['title']}: turned off by you (overrides.yaml)")
+                continue
+            if edit.get("threshold") is not None and a["type"] == "metric":
+                a["threshold"], a["threshold_why"], a["needs_review"] = float(edit["threshold"]), "set by you", False
+                a["user_set"] = True
+            if edit.get("severity") in ("page", "ticket", "digest"):
+                a["severity"], a["user_set"] = edit["severity"], True
+            out.append(a)
+        return out
+
+    # ---- existing observability ----
+
+    @property
+    def integration(self) -> str:
+        default = "existing_iac" if self.facts["has_existing_observability"] else "separate_stack"
+        return str(self.answers.get("integration") or default)
+
+    @property
+    def external_mode(self) -> str:
+        return str(_get(self.answers, "external_coverage.mode", "complement"))
+
+    def external_alerts(self) -> list[tuple[str, str, str]]:
+        """(resource, metric, original text) for alerts the user already runs outside the IaC."""
+        if not _get(self.answers, "observability_outside_iac.exists", False):
+            return []
+        out = []
+        for entry in _get(self.answers, "external_coverage.alerts", []) or []:
+            text = str(entry)
+            resource, _, metric = text.rpartition(":")
+            out.append((resource.strip().lower() or "*", metric.strip().lower(), text))
+        return out
+
+    @staticmethod
+    def external_match(external: list[tuple[str, str, str]], res: dict, alarm: dict) -> str | None:
+        names = {str(res["label"]).lower(), str(res.get("name") or "").lower()}
+        for resource, metric, text in external:
+            if metric == alarm["metric"].lower() and (resource == "*" or resource in names):
+                return text
+        return None
 
     def stack_name(self) -> str:
         labels = [r["label"] for r in self.inv["resources"]]
@@ -525,7 +638,11 @@ class Designer:
         )
         notifying = [a for a in ordered if a["severity"] != "digest"]
         digest = [a for a in ordered if a["severity"] == "digest"]
-        kept = notifying[: self.alert_budget] + digest
+        forced = [a for a in notifying if a.get("user_set")]  # the user's edits are never dropped
+        rest = [a for a in notifying if not a.get("user_set")]
+        room = max(0, self.alert_budget - len(forced))
+        kept = forced + rest[:room] + digest
+        notifying = rest
         dropped = [
             {
                 "id": a["id"],
@@ -533,7 +650,7 @@ class Designer:
                 "severity": a["severity"],
                 "why": f"over the alert budget of {self.alert_budget}; kept on the dashboard",
             }
-            for a in notifying[self.alert_budget :]
+            for a in notifying[room:]
         ]
         kept.sort(key=lambda a: (sev_rank[a["severity"]], a["resource"], a["id"]))
         return kept, dropped
@@ -608,5 +725,5 @@ class Designer:
         return out
 
 
-def design(inv: dict, answers: dict, mmap: dict | None = None, alert_budget: int | None = None) -> dict:
-    return Designer(inv, answers, mmap, alert_budget).design()
+def design(inv: dict, answers: dict, mmap: dict | None = None, alert_budget: int | None = None, overrides: dict | None = None) -> dict:
+    return Designer(inv, answers, mmap, alert_budget, overrides).design()

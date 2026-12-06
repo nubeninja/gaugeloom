@@ -16,6 +16,8 @@ runs it, conducts the interview, and explains the result.
 
 - Never touch a live AWS account. Do not run `aws`, `terraform apply`, `cdk deploy`,
   `sam deploy` or anything that changes infrastructure. Generate files; the user deploys them.
+- Never edit the user's IaC files without approval. `iac-patch/` is a proposal; apply only
+  the items the user approves, then show the diff.
 - Never parse HCL. Terraform and OpenTofu are read from plan JSON only.
 - Never guess unresolved values (generated names, ARNs, IDs). The engine turns them into
   stack parameters; pass them on to the user as such.
@@ -65,9 +67,12 @@ once per stack.
 
 Run `inventory`. Read the summary line and `inventory.json`: resources, relations (queue to
 DLQ, queue to consumer, API route to function, load balancer to target group), routes,
-environments, `unresolved` and `unsupported`. Tell the user in two or three lines what was
-found, and name anything unsupported (it will not be monitored) or unresolved (it becomes a
-parameter). Do not continue on an empty inventory; check the file and format instead.
+environments, `unresolved`, `unsupported`, `existing_alarms` and `observability` (dashboards,
+log groups, and signals such as X-Ray, Container Insights, canaries, metric streams, and
+Datadog, New Relic or OpenTelemetry agents and providers). Tell the user in two or three lines
+what was found, including the observability already there, and name anything unsupported (it
+will not be monitored) or unresolved (it becomes a parameter). Do not continue on an empty
+inventory; check the file and format instead.
 
 ### 3. Run the interview (one message, at most 10 questions)
 
@@ -78,6 +83,11 @@ external services. Read `out/questions.yaml` and present round 1 exactly as sele
   "why I'm asking". Show defaults so the user can answer "defaults are fine".
 - Mention what was inferred from the IaC (`inferred_from_iac`) so the user can correct it.
 - Mention that questions beyond the cap use defaults (`assumed_defaults`).
+- Existing observability changes the questions on its own. Nothing found in the IaC:
+  `observability_outside_iac` asks whether the user monitors the stack elsewhere, and a yes
+  unlocks `external_coverage` (what those tools already alert on; complement or replace).
+  Something found: `integration` asks whether fixes and new alarms go into the existing IaC
+  (as a patch for approval) or a separate stack.
 
 Write the answers into `out/answers.yaml` using each question's `answer` shape, and remove
 each answered id from `_unanswered` (what remains is reported as an assumption). Then run
@@ -88,30 +98,65 @@ map free-text replies, and an example message.
 If the user wants speed ("just use defaults"), skip the interview, keep `_unanswered` intact,
 and say clearly that every answer is an assumption listed in the report.
 
-### 4. Design, generate and check
+### 4. Design, preview, approve, then generate code
 
 When the inventory has no region (CloudFormation and CDK), ask for it in the round-1 message
-and pass `--region`. Run `design`. It writes:
+and pass `--region`.
+
+**Preview first.** Run `design --preview`. It writes only the review files (`preview/dashboard.html`,
+`metrics-and-alerts.md`, `observability-design.md`, `design.json`): the preview is drawn as the tool the
+user chose in `dashboard_home` (CloudWatch console look, or Grafana on EC2, self-hosted or Cloud). Show
+the user `preview/dashboard.html` and ask them to review it. They can edit any threshold, severity or
+on/off in the page and press Export edits to get `edits.json`. No code is generated until they approve.
+
+**Edits and learning.** When the user brings `edits.json`, run `learn OUT edits.json`; it writes
+`overrides.yaml` and prints `worth a look:` lines for the few edits that matter (an unreachable
+threshold, a user-facing alert turned off, a page with nobody on call, a page threshold raised over
+3x). Relay only those lines, with the suggested alternative; accept every other edit without comment.
+Ask once whether to learn from the change: if yes, add `--generalize` so every alert on the same
+resource type and metric follows it. Then re-run `design --preview` and show the page again.
+Edits are limited to threshold, severity and on/off, so no unverified metric name can enter.
+
+**After approval,** run `design` (no `--preview`). It writes:
 
 - `cloudwatch/alarms.yaml`: one CloudFormation stack with alarms, composite SLO alarms, page
   and ticket SNS topics, and the dashboard; `cloudwatch/dashboard.json` standalone
 - `prometheus/rules.yaml`, `prometheus/yace.yaml`, `prometheus/alertmanager.yaml` (when chosen)
 - `grafana/dashboard.json` with one data source variable (CloudWatch or Prometheus)
-- `observability-design.md`: every alert with threshold, reason, first action and source;
-  what was considered and left out; Tier 2 suggestions; IaC risks; assumptions; parameters
+- `observability-design.md`: existing observability and improvements; every alert with
+  threshold, reason, first action and source; what was considered and left out; Tier 2
+  suggestions; IaC risks; assumptions; parameters
+- `preview/dashboard.html`: a self-contained, editable preview in the look of the chosen tool, with
+  sample data, showing what is watched and where each alert fires (always written)
+- `metrics-and-alerts.md`: every metric and alert in plain language (always written)
+- `iac-patch/` (when `integration` is `existing_iac`): `changes.md`, plus
+  `cloudformation-additions.yaml` or `gaugeloom-observability.tf` with its dashboard template.
+  Alarms reference the user's resources (`!GetAtt`, `aws_lb.web.arn_suffix`). CDK gets
+  `changes.md` only, since `cdk.out` is not the source
 - `design.json`, `inventory.json`, `answers-used.yaml` for traceability
 
-The command ends with the offline checks. If a check fails, stop and report the error to the
+A re-run stops if you edited a generated file (it records a hash of each); pass `--force` only after
+the user agrees. The command ends with the offline checks. If a check fails, stop and report the error to the
 user; do not edit the metric map or the generated files to make it pass. Warnings (thresholds to review, parameters to fill, promtool
 missing) go to the user.
 
-### 5. Deliver
+### 5. Review improvements and get approval
+
+When `iac-patch/changes.md` exists, show its numbered list: the alerts to add (item 1) and each
+fix to what is already there (2.1, 2.2, ...: alarms that notify nobody, thresholds that differ,
+log groups without retention, missing access logs, Container Insights, tracing). Ask which
+items to apply. Apply only the approved ones: merge the CloudFormation additions into the
+template, or copy the `.tf` and `.tftpl` files into the module, and edit the named resources.
+Show the diff afterwards. Never run `terraform plan` or `apply`, or deploy; the user does.
+
+### 6. Deliver
 
 Lead with the outcome in a few lines: number of alerts by severity, journeys covered, the
-top risks found in the IaC, and the parameters the user must fill. Point to
-`observability-design.md` for the full reasoning. Offer the deploy commands from the report
-but never run them. When the user disagrees with an alert, change the answer that drives it
-(or `--budget`) and re-run `design`; do not hand-edit generated files unless asked.
+top risks found in the IaC, the improvements found, and the parameters the user must fill.
+Point to `preview/dashboard.html` to see the result and to `observability-design.md` for the
+full reasoning. Offer the deploy commands from the report
+but never run them. When the user disagrees with an alert, have them edit it in the preview (or change the answer that
+drives it, or `--budget`), run `learn`, and re-run `design`; do not hand-edit generated files unless asked.
 
 ## How the design decides (summary)
 
@@ -167,4 +212,6 @@ Details and the reasoning to give users: `references/alert-design.md`.
 ### Examples
 
 - **`examples/serverless-api/`**: a full run on the serverless reference architecture
-  (inventory, answers, every generated file and the design report)
+  (inventory, answers, every generated file and the design report); nothing found in the IaC
+- **`examples/three-tier-terraform/`**: a Terraform plan with an alarm and a log group
+  already defined, showing `iac-patch/` and the improvements

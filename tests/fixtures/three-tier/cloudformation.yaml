@@ -44,6 +44,10 @@ Resources:
       Memory: "1024"
       NetworkMode: awsvpc
       ContainerDefinitions: [{Name: web, Image: "public.ecr.aws/nginx/nginx:latest", PortMappings: [{ContainerPort: 8080}]}]
+  WebLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/prod-web
   WebService:
     Type: AWS::ECS::Service
     DependsOn: HttpsListener

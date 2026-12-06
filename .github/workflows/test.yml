@@ -18,3 +18,5 @@ jobs:
       - run: python -m pytest
       - name: Example output still passes the offline checks
         run: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/serverless-api
+      - name: Terraform example (existing observability, IaC patch) passes the offline checks
+        run: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/three-tier-terraform

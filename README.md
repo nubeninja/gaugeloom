@@ -38,6 +38,16 @@ and miss the queue that stopped moving. gaugeloom starts from what you actually 
   documentation. The check found three places where AWS's own recommended-alarms page gives
   dimensions that never receive data: DynamoDB SystemErrors, the ECS Service Connect metrics, and
   the SNS SMS metrics.
+- **It builds on what you already have.** Alarms, dashboards, log groups, X-Ray, Container
+  Insights, canaries, and Datadog, New Relic or OpenTelemetry agents in the IaC are detected and
+  never duplicated. Weak spots become a numbered list of fixes (an alarm that notifies nobody, logs
+  kept forever, no access logs on an SLO entry point), each with the exact change in your format.
+  With nothing in the IaC, it asks what you run elsewhere so it does not double-alert.
+- **It writes into your IaC, with your approval.** Alarms come as CloudFormation resources or
+  Terraform/OpenTofu HCL that reference your resources (`!GetAtt WebAlb.LoadBalancerFullName`,
+  `aws_lb.web.arn_suffix`), so generated names need no parameters. Only approved items are applied.
+- **You see it before you deploy it.** A self-contained dashboard preview shows every panel and
+  where each alert fires, and a catalog explains every metric and alert in plain language.
 - **Custom metrics cost money, so they are suggestions only.** Each Tier 2 metric comes with how
   to emit it and a cost flag. None of them alert until you accept them.
 
@@ -54,6 +64,9 @@ nightly schedule), [examples/serverless-api](skills/gaugeloom/examples/serverles
 | `cloudwatch/alarms.yaml` | One deployable CloudFormation stack: alarms, composite SLO alarms, page and ticket SNS topics, dashboard |
 | `prometheus/rules.yaml`, `yace.yaml`, `alertmanager.yaml` | Rules over YACE metrics, exporter config, routing by severity |
 | `grafana/dashboard.json` | SLO row first, then golden signals per resource |
+| `preview/dashboard.html`, `metrics-and-alerts.md` | A visual preview of the dashboards (sample data) and a plain-language catalog of every metric and alert |
+
+[examples/three-tier-terraform](skills/gaugeloom/examples/three-tier-terraform) runs on a Terraform plan that already has an alarm and a log group, and adds `iac-patch/`: HCL alarms that reference the plan's resources, plus the fixes to approve.
 
 ## Use it
 

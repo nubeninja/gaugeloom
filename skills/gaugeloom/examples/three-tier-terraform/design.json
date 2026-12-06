@@ -1,0 +1,933 @@
+{
+ "schema_version": 1,
+ "stack": "prod",
+ "region": "eu-west-1",
+ "env": "prod",
+ "criticality": "high",
+ "oncall": "24x7",
+ "alert_budget": 15,
+ "platform": "cloudwatch",
+ "outputs": [
+  "cloudwatch",
+  "grafana"
+ ],
+ "overrides": {},
+ "grafana_datasource": "cloudwatch",
+ "notify": [
+  {
+   "type": "email",
+   "target": null
+  }
+ ],
+ "journeys": [
+  {
+   "name": "Browse and buy",
+   "resource": "prod-web-alb",
+   "kind": "load_balancer",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "availability_pct": 99.9,
+   "latency_p99_ms": 800,
+   "routes": [],
+   "slo": {
+    "mode": "ratio",
+    "errors": [
+     {
+      "metric": "HTTPCode_Target_5XX_Count",
+      "stat": "Sum"
+     },
+     {
+      "metric": "HTTPCode_ELB_5XX_Count",
+      "stat": "Sum"
+     }
+    ],
+    "total": {
+     "metric": "RequestCount",
+     "stat": "Sum"
+    },
+    "latency_metric": "TargetResponseTime",
+    "latency_scale": 0.001,
+    "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html"
+   }
+  }
+ ],
+ "alerts": [
+  {
+   "id": "prod-db-free-storage-low",
+   "title": "prod-db: storage running out",
+   "resource": "prod-db",
+   "resource_id": "aws_db_instance.main",
+   "retire_external": null,
+   "kind": "rds_instance",
+   "type": "metric",
+   "namespace": "AWS/RDS",
+   "metric": "FreeStorageSpace",
+   "stat": "Minimum",
+   "denominator": null,
+   "dims": {
+    "DBInstanceIdentifier": {
+     "value": "prod-db",
+     "owner": "aws_db_instance.main",
+     "owner_kind": "rds_instance"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "LessThanThreshold",
+   "threshold": 21474836480.0,
+   "threshold_why": "10% of 200 GiB allocated in IaC",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "page",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 1,
+   "reason": "A full disk stops writes; this is a definite, imminent outage.",
+   "action": "Increase allocated storage (no downtime on most engines) and find what grew.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-web-no-live-tasks",
+   "title": "prod-web: no running tasks",
+   "resource": "prod-web",
+   "resource_id": "aws_ecs_service.web",
+   "retire_external": null,
+   "kind": "ecs_service",
+   "type": "metric",
+   "namespace": "AWS/ECS",
+   "metric": "LiveTaskCount",
+   "stat": "Minimum",
+   "denominator": null,
+   "dims": {
+    "ClusterName": {
+     "value": "prod-cluster",
+     "owner": "aws_ecs_cluster.main",
+     "owner_kind": "ecs_cluster"
+    },
+    "ServiceName": {
+     "value": "prod-web",
+     "owner": "aws_ecs_service.web",
+     "owner_kind": "ecs_service"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 3,
+   "datapoints_to_alarm": 3,
+   "comparison": "LessThanThreshold",
+   "threshold": 1.0,
+   "threshold_why": "zero live tasks means the service is down",
+   "needs_review": false,
+   "treat_missing_data": "breaching",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "With no tasks, every request to the service fails.",
+   "action": "Check the service events for failed task starts (image pull, health check, capacity) and the last deploy.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-alb-slo-burn-fast",
+   "title": "Browse and buy: error budget burning 14.4x too fast",
+   "resource": "prod-web-alb",
+   "kind": "load_balancer",
+   "type": "slo_burn",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "slo": {
+    "mode": "ratio",
+    "errors": [
+     {
+      "metric": "HTTPCode_Target_5XX_Count",
+      "stat": "Sum"
+     },
+     {
+      "metric": "HTTPCode_ELB_5XX_Count",
+      "stat": "Sum"
+     }
+    ],
+    "total": {
+     "metric": "RequestCount",
+     "stat": "Sum"
+    },
+    "latency_metric": "TargetResponseTime",
+    "latency_scale": 0.001,
+    "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html"
+   },
+   "availability_pct": 99.9,
+   "long_window_s": 3600,
+   "short_window_s": 300,
+   "burn_factor": 14.4,
+   "threshold": 1.44,
+   "threshold_why": "error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO",
+   "needs_review": false,
+   "comparison": "GreaterThanThreshold",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "source": "https://sre.google/workbook/alerting-on-slos/",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-alb-slo-latency",
+   "title": "Browse and buy: p99 latency above 800 ms",
+   "resource": "prod-web-alb",
+   "kind": "load_balancer",
+   "type": "metric",
+   "namespace": "AWS/ApplicationELB",
+   "metric": "TargetResponseTime",
+   "stat": "p99",
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 3,
+   "datapoints_to_alarm": 3,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.8,
+   "threshold_why": "your p99 target of 800 ms for 15 minutes",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "latency",
+   "priority": 0,
+   "reason": "Users of 'Browse and buy' wait longer than the target you set.",
+   "action": "Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop.",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-tg-no-healthy-targets",
+   "title": "prod-web-tg: no healthy targets",
+   "resource": "prod-web-tg",
+   "resource_id": "aws_lb_target_group.web",
+   "retire_external": null,
+   "kind": "target_group",
+   "type": "metric",
+   "namespace": "AWS/ApplicationELB",
+   "metric": "HealthyHostCount",
+   "stat": "Minimum",
+   "denominator": null,
+   "dims": {
+    "TargetGroup": {
+     "param": "ProdWebTgTargetGroup",
+     "value": null,
+     "prom_regex": "targetgroup/prod\\-web\\-tg/.*",
+     "owner": "aws_lb_target_group.web",
+     "owner_kind": "target_group"
+    },
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 2,
+   "datapoints_to_alarm": 2,
+   "comparison": "LessThanThreshold",
+   "threshold": 1.0,
+   "threshold_why": "zero healthy targets for 2 minutes is an outage",
+   "needs_review": false,
+   "treat_missing_data": "breaching",
+   "severity": "page",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "Every request to this target group fails.",
+   "action": "Check the service's tasks or instances and their health-check endpoint; roll back a bad deploy.",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-db-read-latency",
+   "title": "prod-db: read latency high",
+   "resource": "prod-db",
+   "resource_id": "aws_db_instance.main",
+   "retire_external": null,
+   "kind": "rds_instance",
+   "type": "metric",
+   "namespace": "AWS/RDS",
+   "metric": "ReadLatency",
+   "stat": "p90",
+   "denominator": null,
+   "dims": {
+    "DBInstanceIdentifier": {
+     "value": "prod-db",
+     "owner": "aws_db_instance.main",
+     "owner_kind": "rds_instance"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.02,
+   "threshold_why": "20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating",
+   "needs_review": true,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "latency",
+   "priority": 3,
+   "reason": "Slow storage reads make every query slow.",
+   "action": "Check IOPS and throughput limits for the volume type and the queries driving reads.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-web-cpu-high",
+   "title": "prod-web: CPU saturated",
+   "resource": "prod-web",
+   "resource_id": "aws_ecs_service.web",
+   "retire_external": null,
+   "kind": "ecs_service",
+   "type": "metric",
+   "namespace": "AWS/ECS",
+   "metric": "CPUUtilization",
+   "stat": "Average",
+   "denominator": null,
+   "dims": {
+    "ClusterName": {
+     "value": "prod-cluster",
+     "owner": "aws_ecs_cluster.main",
+     "owner_kind": "ecs_cluster"
+    },
+    "ServiceName": {
+     "value": "prod-web",
+     "owner": "aws_ecs_service.web",
+     "owner_kind": "ecs_service"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 70.0,
+   "threshold_why": "70% so scaling has headroom for a 3x peak",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "CPU saturation slows every request before autoscaling catches up.",
+   "action": "Check whether autoscaling is at max; raise max capacity or task CPU.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-web-memory-high",
+   "title": "prod-web: memory saturated",
+   "resource": "prod-web",
+   "resource_id": "aws_ecs_service.web",
+   "retire_external": null,
+   "kind": "ecs_service",
+   "type": "metric",
+   "namespace": "AWS/ECS",
+   "metric": "MemoryUtilization",
+   "stat": "Average",
+   "denominator": null,
+   "dims": {
+    "ClusterName": {
+     "value": "prod-cluster",
+     "owner": "aws_ecs_cluster.main",
+     "owner_kind": "ecs_cluster"
+    },
+    "ServiceName": {
+     "value": "prod-web",
+     "owner": "aws_ecs_service.web",
+     "owner_kind": "ecs_service"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 5,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 80.0,
+   "threshold_why": "80% so scaling has headroom for a 3x peak",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "Tasks over their memory limit are killed and restarted.",
+   "action": "Look for a leak after the last deploy; raise task memory if usage is legitimate.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
+   "aws_recommended": true
+  },
+  {
+   "id": "prod-web-alb-rejected-connections",
+   "title": "prod-web-alb: connections rejected",
+   "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
+   "retire_external": null,
+   "kind": "load_balancer",
+   "type": "metric",
+   "namespace": "AWS/ApplicationELB",
+   "metric": "RejectedConnectionCount",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 5,
+   "datapoints_to_alarm": 3,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.0,
+   "threshold_why": "any rejected connection on 3 of 5 minutes",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "saturation",
+   "priority": 2,
+   "reason": "The load balancer hit its connection limit and turned users away.",
+   "action": "Check for a traffic spike or slow targets holding connections open.",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-alb-slo-burn-slow",
+   "title": "Browse and buy: error budget burning 6.0x too fast",
+   "resource": "prod-web-alb",
+   "kind": "load_balancer",
+   "type": "slo_burn",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "slo": {
+    "mode": "ratio",
+    "errors": [
+     {
+      "metric": "HTTPCode_Target_5XX_Count",
+      "stat": "Sum"
+     },
+     {
+      "metric": "HTTPCode_ELB_5XX_Count",
+      "stat": "Sum"
+     }
+    ],
+    "total": {
+     "metric": "RequestCount",
+     "stat": "Sum"
+    },
+    "latency_metric": "TargetResponseTime",
+    "latency_scale": 0.001,
+    "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html"
+   },
+   "availability_pct": 99.9,
+   "long_window_s": 21600,
+   "short_window_s": 1800,
+   "burn_factor": 6.0,
+   "threshold": 0.6,
+   "threshold_why": "error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO",
+   "needs_review": false,
+   "comparison": "GreaterThanThreshold",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 0,
+   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "source": "https://sre.google/workbook/alerting-on-slos/",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-alerts-notifications-failed",
+   "title": "prod-web-alerts: notifications failing",
+   "resource": "prod-web-alerts",
+   "resource_id": "aws_sns_topic.alerts",
+   "retire_external": null,
+   "kind": "sns_topic",
+   "type": "metric",
+   "namespace": "AWS/SNS",
+   "metric": "NumberOfNotificationsFailed",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "TopicName": {
+     "value": "prod-web-alerts",
+     "owner": "aws_sns_topic.alerts",
+     "owner_kind": "sns_topic"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.0,
+   "threshold_why": "any failed delivery",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "errors",
+   "priority": 3,
+   "reason": "Subscribers, possibly including your alerting, are missing messages.",
+   "action": "Check the failing subscription's endpoint and the topic's delivery logs.",
+   "source": "https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-tg-unhealthy-targets",
+   "title": "prod-web-tg: unhealthy targets",
+   "resource": "prod-web-tg",
+   "resource_id": "aws_lb_target_group.web",
+   "retire_external": null,
+   "kind": "target_group",
+   "type": "metric",
+   "namespace": "AWS/ApplicationELB",
+   "metric": "UnHealthyHostCount",
+   "stat": "Maximum",
+   "denominator": null,
+   "dims": {
+    "TargetGroup": {
+     "param": "ProdWebTgTargetGroup",
+     "value": null,
+     "prom_regex": "targetgroup/prod\\-web\\-tg/.*",
+     "owner": "aws_lb_target_group.web",
+     "owner_kind": "target_group"
+    },
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "period": 60,
+   "evaluation_periods": 10,
+   "datapoints_to_alarm": 10,
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "threshold": 1.0,
+   "threshold_why": "at least one target unhealthy for 10 minutes",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "errors",
+   "priority": 2,
+   "reason": "Reduced capacity; the next failure may become an outage.",
+   "action": "Look at why targets fail health checks (crash loop, slow start, dependency).",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html",
+   "aws_recommended": false
+  }
+ ],
+ "dropped_for_budget": [],
+ "skipped": [
+  {
+   "resource": "prod-web-alb",
+   "alarm": "server_error_rate",
+   "why": "covered by the journey SLO alerts on this entry point"
+  },
+  {
+   "resource": "prod-web-alb",
+   "alarm": "target_latency",
+   "why": "covered by the journey SLO alerts on this entry point"
+  },
+  {
+   "resource": "prod-db",
+   "alarm": "cpu_high",
+   "why": "an alarm on this metric already exists in your IaC"
+  }
+ ],
+ "dashboards": [
+  {
+   "resource": "prod-web",
+   "kind": "ecs_service",
+   "namespace": "AWS/ECS",
+   "dims": {
+    "ClusterName": {
+     "value": "prod-cluster",
+     "owner": "aws_ecs_cluster.main",
+     "owner_kind": "ecs_cluster"
+    },
+    "ServiceName": {
+     "value": "prod-web",
+     "owner": "aws_ecs_service.web",
+     "owner_kind": "ecs_service"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "CPUUtilization",
+     "stat": "Average",
+     "unit": "Percent",
+     "signal": "saturation"
+    },
+    {
+     "metric": "MemoryUtilization",
+     "stat": "Average",
+     "unit": "Percent",
+     "signal": "saturation"
+    },
+    {
+     "metric": "LiveTaskCount",
+     "stat": "Minimum",
+     "signal": "traffic"
+    }
+   ]
+  },
+  {
+   "resource": "prod-web-alb",
+   "kind": "load_balancer",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "RequestCount",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "HTTPCode_Target_5XX_Count",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "HTTPCode_ELB_5XX_Count",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "TargetResponseTime",
+     "stat": "p99",
+     "unit": "Seconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "RejectedConnectionCount",
+     "stat": "Sum",
+     "signal": "saturation"
+    }
+   ]
+  },
+  {
+   "resource": "prod-db",
+   "kind": "rds_instance",
+   "namespace": "AWS/RDS",
+   "dims": {
+    "DBInstanceIdentifier": {
+     "value": "prod-db",
+     "owner": "aws_db_instance.main",
+     "owner_kind": "rds_instance"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "CPUUtilization",
+     "stat": "Average",
+     "unit": "Percent",
+     "signal": "saturation"
+    },
+    {
+     "metric": "DatabaseConnections",
+     "stat": "Average",
+     "signal": "traffic"
+    },
+    {
+     "metric": "FreeStorageSpace",
+     "stat": "Minimum",
+     "unit": "Bytes",
+     "signal": "saturation"
+    },
+    {
+     "metric": "FreeableMemory",
+     "stat": "Average",
+     "unit": "Bytes",
+     "signal": "saturation"
+    },
+    {
+     "metric": "ReadLatency",
+     "stat": "p90",
+     "unit": "Seconds",
+     "signal": "latency"
+    },
+    {
+     "metric": "WriteLatency",
+     "stat": "p90",
+     "unit": "Seconds",
+     "signal": "latency"
+    }
+   ]
+  },
+  {
+   "resource": "prod-web-alerts",
+   "kind": "sns_topic",
+   "namespace": "AWS/SNS",
+   "dims": {
+    "TopicName": {
+     "value": "prod-web-alerts",
+     "owner": "aws_sns_topic.alerts",
+     "owner_kind": "sns_topic"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "NumberOfNotificationsFailed",
+     "stat": "Sum",
+     "signal": "errors"
+    }
+   ]
+  },
+  {
+   "resource": "prod-web-tg",
+   "kind": "target_group",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "TargetGroup": {
+     "param": "ProdWebTgTargetGroup",
+     "value": null,
+     "prom_regex": "targetgroup/prod\\-web\\-tg/.*",
+     "owner": "aws_lb_target_group.web",
+     "owner_kind": "target_group"
+    },
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "HealthyHostCount",
+     "stat": "Minimum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "UnHealthyHostCount",
+     "stat": "Maximum",
+     "signal": "errors"
+    }
+   ]
+  }
+ ],
+ "tier2": [
+  {
+   "name": "connection_pool_saturation",
+   "emit": "EMF from the app's pool: in-use / max connections",
+   "cost": "low",
+   "priority": 2,
+   "reason": "Pool exhaustion looks like database latency to users.",
+   "suggested_alert": "pool above 90% for 5 minutes (ticket)",
+   "resource": "prod-db",
+   "kind": "rds_instance",
+   "status": "suggested (not alerting until you accept it)"
+  },
+  {
+   "name": "slow_query_count",
+   "emit": "Log metric filter on the slow-query log (engine parameter long_query_time / log_min_duration_statement)",
+   "cost": "medium",
+   "priority": 2,
+   "reason": "Defaults show the database, not how the app uses it.",
+   "suggested_alert": "slow queries above baseline for 15 minutes (ticket)",
+   "resource": "prod-db",
+   "kind": "rds_instance",
+   "status": "suggested (not alerting until you accept it)"
+  },
+  {
+   "name": "running_vs_desired_tasks",
+   "emit": "Enable Container Insights (ECS/ContainerInsights RunningTaskCount and DesiredTaskCount)",
+   "cost": "medium",
+   "priority": 2,
+   "reason": "Defaults miss crash loops where tasks start and die.",
+   "suggested_alert": "RunningTaskCount below DesiredTaskCount for 10 minutes (ticket)",
+   "resource": "prod-web",
+   "kind": "ecs_service",
+   "status": "suggested (not alerting until you accept it)"
+  }
+ ],
+ "params": {
+  "ProdWebAlbLoadBalancer": {
+   "description": "LoadBalancer of prod-web-alb: the LoadBalancerFullName attribute, e.g. app/my-alb/50dc6c495c0c9188",
+   "default": null,
+   "resource": "prod-web-alb",
+   "dimension": "LoadBalancer",
+   "prom_regex": "app/prod\\-web\\-alb/.*"
+  },
+  "ProdWebTgTargetGroup": {
+   "description": "TargetGroup of prod-web-tg: the TargetGroupFullName attribute, e.g. targetgroup/my-tg/73e2d6bc24d8a067",
+   "default": null,
+   "resource": "prod-web-tg",
+   "dimension": "TargetGroup",
+   "prom_regex": "targetgroup/prod\\-web\\-tg/.*"
+  }
+ },
+ "risks": [],
+ "assumptions": [],
+ "notes": [],
+ "inferred_from_iac": [
+  "database Multi-AZ: yes",
+  "regions: 1",
+  "environments: prod",
+  "entry points: prod-web-alb",
+  "existing alarms in IaC: 1 (kept; duplicates are not generated)",
+  "existing observability in IaC: 1 CloudWatch alarm (1 notify nobody); 1 log group (1 keep logs forever)",
+  "autoscaling: configured"
+ ],
+ "answers": {
+  "downtime_cost": "revenue",
+  "journeys": [
+   {
+    "name": "Browse and buy",
+    "entrypoint": "prod-web-alb",
+    "availability_pct": 99.9,
+    "latency_p99_ms": 800
+   }
+  ],
+  "oncall": "24x7",
+  "tooling": {
+   "outputs": [
+    "cloudwatch",
+    "grafana"
+   ],
+   "grafana_datasource": "cloudwatch",
+   "notify": [
+    {
+     "type": "email",
+     "target": null
+    }
+   ]
+  },
+  "rto_rpo": {
+   "rto_minutes": 60,
+   "rpo_minutes": 15
+  },
+  "scaling_headroom": {
+   "peak_multiplier": 3,
+   "scale_out_minutes": 5
+  },
+  "integration": "existing_iac",
+  "budget": "small",
+  "traffic_shape": {
+   "shape": "steady",
+   "error_rate_pct": null,
+   "p99_ms": null
+  },
+  "dependencies": [],
+  "dashboard_home": "cloudwatch"
+ },
+ "iac_format": "terraform",
+ "integration": "existing_iac",
+ "existing": {
+  "found": true,
+  "summary": [
+   "1 CloudWatch alarm (1 notify nobody)",
+   "1 log group (1 keep logs forever)"
+  ],
+  "tools": [],
+  "outside_iac": [],
+  "external_mode": "complement"
+ },
+ "improvements": [
+  {
+   "id": "prod-db-cpu-add-actions",
+   "type": "fix_alarm",
+   "priority": "recommended",
+   "target": "prod-db-cpu",
+   "where": "aws_cloudwatch_metric_alarm.db_cpu",
+   "title": "Alarm prod-db-cpu notifies nobody",
+   "why": "It has no alarm actions, so it changes state in the console and nobody hears about it. You already have the topic prod-web-alerts; you can point it there instead.",
+   "change": {
+    "cloudformation": "# in aws_cloudwatch_metric_alarm.db_cpu.Properties\nAlarmActions:\n  - !Ref GaugeloomTicketTopic\nOKActions:\n  - !Ref GaugeloomTicketTopic",
+    "terraform": "# in aws_cloudwatch_metric_alarm.db_cpu\nalarm_actions = [aws_sns_topic.gaugeloom_ticket.arn]\nok_actions    = [aws_sns_topic.gaugeloom_ticket.arn]",
+    "cdk": "alarm.addAlarmAction(new cw_actions.SnsAction(topic)); alarm.addOkAction(new cw_actions.SnsAction(topic));"
+   }
+  },
+  {
+   "id": "ecs-prod-web-retention",
+   "type": "setting",
+   "priority": "recommended",
+   "target": "/ecs/prod-web",
+   "where": "aws_cloudwatch_log_group.web",
+   "title": "Log group /ecs/prod-web keeps logs forever",
+   "why": "No retention is set, so storage grows without limit. 30 days is a common default; raise it if an audit rule needs longer.",
+   "change": {
+    "cloudformation": "# in aws_cloudwatch_log_group.web.Properties\nRetentionInDays: 30",
+    "terraform": "# in aws_cloudwatch_log_group.web\nretention_in_days = 30",
+    "cdk": "retention: logs.RetentionDays.ONE_MONTH"
+   }
+  },
+  {
+   "id": "prod-cluster-container-insights",
+   "type": "setting",
+   "priority": "optional",
+   "target": "prod-cluster",
+   "where": "aws_ecs_cluster.main",
+   "title": "prod-cluster: Container Insights is off",
+   "why": "Task-level CPU, memory and running-task counts need it (the Tier 2 task-count suggestion relies on it). It is billed as custom metrics.",
+   "change": {
+    "cloudformation": "# in aws_ecs_cluster.main.Properties\nClusterSettings:\n  - Name: containerInsights\n    Value: enabled",
+    "terraform": "# in aws_ecs_cluster.main\nsetting {\n  name  = \"containerInsights\"\n  value = \"enabled\"\n}",
+    "cdk": "containerInsights: true"
+   }
+  }
+ ],
+ "stage": "code",
+ "file_hashes": {
+  "cloudwatch/alarms.yaml": "6bb3bb49931ac866f77883f976da5de42702397341193c194a9f13ae9f054a62",
+  "cloudwatch/dashboard.json": "47b661b9619de6998e47ab6d174ef3a67d207299455f5598d93ad6e304bc8b41",
+  "grafana/dashboard.json": "ddb289ac0eb112d6cdbedbcde413f12009f4359787a41ff8fdbcf22090c9262c",
+  "iac-patch/changes.md": "224165f69f47f87cfaa360d54b921d99002b876bd714308c82d21ea129313f98",
+  "iac-patch/gaugeloom-observability.tf": "777fa03b9e45edff7402424187317dad9b30e9e35ce13fb80694cc42b4a8a9b2",
+  "iac-patch/gaugeloom-dashboard.json.tftpl": "f933c59c8b20bfd949c6721a5fae7d4f5607041af00a12458e620ac943140b6f"
+ }
+}

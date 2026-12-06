@@ -21,4 +21,6 @@ traffic_shape: {shape: spiky, error_rate_pct: 0.5, p99_ms: 450}
 dependencies: [Stripe]
 deploy_cadence: {cadence: daily, markers: true}
 last_incident: {incident: "fulfilment stalled for 40 minutes after a bad deploy", noisiest_alert: null}
+observability_outside_iac: {exists: false, tools: []}
 _unanswered: [deploy_cadence]
+dashboard_home: cloudwatch

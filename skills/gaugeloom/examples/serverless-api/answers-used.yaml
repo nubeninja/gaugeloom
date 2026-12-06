@@ -39,3 +39,7 @@ deploy_cadence:
 last_incident:
   incident: fulfilment stalled for 40 minutes after a bad deploy
   noisiest_alert: null
+observability_outside_iac:
+  exists: false
+  tools: []
+dashboard_home: cloudwatch

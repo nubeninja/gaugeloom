@@ -5,6 +5,7 @@ Nothing here talks to AWS. Every file is plain text the user reviews and deploys
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -710,6 +711,49 @@ def report(design: dict, mmap: dict) -> str:
         w(f"- Thresholds to review after two weeks of data: {len(review)} (marked below).")
     w("")
 
+    ex = design.get("existing") or {}
+    w("## Existing observability\n")
+    if ex.get("summary"):
+        w("Found in the IaC: " + "; ".join(ex["summary"]) + ". The design builds on it: alarms that already exist are not duplicated.\n")
+    else:
+        w("Nothing found in the IaC (no alarms, dashboards, agents or tracing).\n")
+    outside = ex.get("outside_iac") or []
+    if outside:
+        w(
+            f"Outside the IaC you run: {', '.join(outside)}. "
+            + (
+                "Alerts you already have there are skipped (listed under Considered, not alerted)."
+                if ex.get("external_mode") == "complement"
+                else "You chose to replace them; retire the old alerts listed below once these are live."
+            )
+            + "\n"
+        )
+    writable = {
+        "cloudwatch",
+        "cloudwatch alarms",
+        "prometheus",
+        "grafana",
+        "amazon managed grafana",
+        "amazon managed service for prometheus",
+    }
+    other = [t for t in list(outside) + list(ex.get("tools") or []) if str(t).lower() not in writable]
+    if other:
+        w(
+            f"gaugeloom does not write {', '.join(sorted(set(map(str, other))))} configuration yet. Every alert below states its metric, statistic, "
+            "threshold and window, so it can be recreated there by hand.\n"
+        )
+    retire = [a for a in design["alerts"] if a.get("retire_external")]
+    if retire:
+        w("Retire after go-live: " + "; ".join(f"{a['retire_external']} (replaced by {a['title']})" for a in retire) + ".\n")
+    imps = design.get("improvements") or []
+    if imps:
+        rec = sum(1 for i in imps if i["priority"] == "recommended")
+        w(f"Improvements found: {len(imps)} ({rec} recommended, {len(imps) - rec} optional).")
+        for i in imps:
+            w(f"- {i['title']} ({i['priority']}): {i['why']}")
+        where = "`iac-patch/changes.md`" if design.get("integration") == "existing_iac" else "the list above"
+        w(f"\nEach comes with the exact change in your IaC format in {where}; nothing is applied until you approve it.\n")
+
     if design["journeys"]:
         w("## Journeys and SLOs\n")
         w("| Journey | Entry point | Availability SLO | p99 target | Error budget (30 days) |")
@@ -863,32 +907,50 @@ def report(design: dict, mmap: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def write_all(design: dict, out: Path, mmap: dict, inventory: dict | None = None, answers: dict | None = None) -> list[str]:
+def write_all(
+    design: dict, out: Path, mmap: dict, inventory: dict | None = None, answers: dict | None = None, preview_only: bool = False
+) -> list[str]:
+    """preview_only writes the review files only (preview, catalog, report, design.json); the code
+    outputs follow once the user approves. design.json records a hash of each code file so a re-run
+    never overwrites a file the user edited (see run.py)."""
+    from . import iac_patch, preview  # noqa: PLC0415 (both render through this module)
+
     out.mkdir(parents=True, exist_ok=True)
     written = []
+    hashes: dict[str, str] = {}
 
-    def put(rel: str, text: str) -> None:
+    def put(rel: str, text: str, track: bool = True) -> None:
         p = out / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         written.append(rel)
+        if track:
+            hashes[rel] = hashlib.sha256(text.encode()).hexdigest()
 
+    design["stage"] = "preview" if preview_only else "code"
     outs = design["outputs"]
-    if "cloudwatch" in outs:
-        put("cloudwatch/alarms.yaml", dump_yaml(cloudwatch_alarms(design)))
-        put("cloudwatch/dashboard.json", json.dumps(cloudwatch_dashboard(design), indent=2) + "\n")
-    if "prometheus" in outs:
-        put("prometheus/rules.yaml", dump_yaml(prometheus_rules(design)))
-        exporter = (design.get("answers", {}).get("existing_prometheus") or {}).get("exporter", "none")
-        if exporter in ("none", None, "yace"):
-            put("prometheus/yace.yaml", dump_yaml(yace_config(design, design.get("region"))))
-        put("prometheus/alertmanager.yaml", dump_yaml(alertmanager_routes(design)))
-    if "grafana" in outs:
-        put("grafana/dashboard.json", json.dumps(grafana_dashboard(design), indent=2) + "\n")
-    put("observability-design.md", report(design, mmap))
-    put("design.json", json.dumps(design, indent=1, default=str) + "\n")
+    if not preview_only:
+        if "cloudwatch" in outs:
+            put("cloudwatch/alarms.yaml", dump_yaml(cloudwatch_alarms(design)))
+            put("cloudwatch/dashboard.json", json.dumps(cloudwatch_dashboard(design), indent=2) + "\n")
+        if "prometheus" in outs:
+            put("prometheus/rules.yaml", dump_yaml(prometheus_rules(design)))
+            exporter = (design.get("answers", {}).get("existing_prometheus") or {}).get("exporter", "none")
+            if exporter in ("none", None, "yace"):
+                put("prometheus/yace.yaml", dump_yaml(yace_config(design, design.get("region"))))
+            put("prometheus/alertmanager.yaml", dump_yaml(alertmanager_routes(design)))
+        if "grafana" in outs:
+            put("grafana/dashboard.json", json.dumps(grafana_dashboard(design), indent=2) + "\n")
+    put("observability-design.md", report(design, mmap), track=False)
+    put("metrics-and-alerts.md", preview.catalog_md(design, mmap), track=False)
+    put("preview/dashboard.html", preview.preview_html(design, mmap), track=False)
+    if not preview_only and design.get("integration") == "existing_iac":
+        for rel, text in iac_patch.write(design, inventory).items():
+            put(rel, text)
+    design["file_hashes"] = hashes
+    put("design.json", json.dumps(design, indent=1, default=str) + "\n", track=False)
     if inventory is not None:
-        put("inventory.json", json.dumps(inventory, indent=1, default=str) + "\n")
+        put("inventory.json", json.dumps(inventory, indent=1, default=str) + "\n", track=False)
     if answers is not None:
-        put("answers-used.yaml", dump_yaml(answers))
+        put("answers-used.yaml", dump_yaml(answers), track=False)
     return written

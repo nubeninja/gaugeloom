@@ -13,7 +13,8 @@ environments. `tests/test_gaugeloom.py::test_inventory_parity_across_formats` en
 | `resources` | Normalized resources (below) |
 | `relations` | `{from, rel, to, mode?}`. Rels: `dead_letter_queue`, `triggers` (mode poll or async), `routes_to`, `runs_on`, `scales`, `member_of`, `stage_of` |
 | `routes` | `{api, method, path, target}` from API Gateway methods and routes |
-| `existing_alarms` | Alarms already in the IaC: `{namespace, metric, targets}` |
+| `existing_alarms` | Alarms already in the IaC: `{id, name, namespace, metric, targets, stat, threshold, comparison, has_actions}` |
+| `observability` | What the IaC already has: `dashboards` `{id, name}`, `log_groups` `{id, name, retention_days}`, and `signals` `{type, label, where, evidence, tool?}`. Signal types: `tool` (Datadog, New Relic, Dynatrace, OpenTelemetry, Lambda Insights, Grafana Agent, Sentry and others, from layers, environment variable names, container images and Terraform provider resources), `tracing`, `container_insights`, `dashboard`, `composite_alarm`, `anomaly_detector`, `metric_stream`, `metric_filter`, `log_subscription`, `canary`, `xray`, `application_insights`, `rum`, `internet_monitor`, `cross_account`, `prometheus`, `grafana`. Environment variable values are never read |
 | `environments` | Distinct values of the `Environment`, `Env` or `Stage` tags |
 | `unresolved` | Values that could not be known offline |
 | `unsupported` | Resource types with no map entry. They are listed, not monitored |
@@ -79,9 +80,12 @@ Networking, IAM, logs, KMS and packaging types are ignored.
 - `has_eks`, `has_amp`, `has_amg`
 - `regions_count`, `envs_detected`, `envs`, `entrypoints`
 - `existing_alarm_count`, `unresolved_count`, `resource_count`
+- `has_existing_observability` (alarms, dashboards or any signal except log groups, access
+  logs and log subscriptions), `existing_tools`, `iac_format`
 - app hints: `hint_routes`, `hint_services`
 - `tier2_suggestion_count`, which `run.py questions` adds
-- `subjects`: the resource labels each question names
+- `subjects`: the resource labels each question names (`existing_obs` holds the summary of
+  what was found)
 
 ## Reading rules
 

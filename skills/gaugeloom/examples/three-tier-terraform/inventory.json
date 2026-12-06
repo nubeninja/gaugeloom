@@ -1,0 +1,186 @@
+{
+ "schema_version": 1,
+ "source": {
+  "format": "terraform",
+  "paths": [
+   "tests/fixtures/three-tier/terraform.plan.json"
+  ]
+ },
+ "regions": [
+  "eu-west-1"
+ ],
+ "resources": [
+  {
+   "kind": "ecs_cluster",
+   "id": "aws_ecs_cluster.main",
+   "name": "prod-cluster",
+   "label": "prod-cluster",
+   "source_type": "aws_ecs_cluster",
+   "props": {
+    "container_insights": false
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "ecs_service",
+   "id": "aws_ecs_service.web",
+   "name": "prod-web",
+   "label": "prod-web",
+   "source_type": "aws_ecs_service",
+   "props": {
+    "launch_type": "FARGATE",
+    "desired_count": 3
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "load_balancer",
+   "id": "aws_lb.web",
+   "name": "prod-web-alb",
+   "label": "prod-web-alb",
+   "source_type": "aws_lb",
+   "props": {
+    "lb_type": "application",
+    "scheme": "internet-facing",
+    "target_groups": [
+     "aws_lb_target_group.web"
+    ]
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "rds_instance",
+   "id": "aws_db_instance.main",
+   "name": "prod-db",
+   "label": "prod-db",
+   "source_type": "aws_db_instance",
+   "props": {
+    "engine": "postgres",
+    "multi_az": true,
+    "instance_class": "db.r6g.large",
+    "allocated_storage_gb": 200,
+    "cluster_member": false,
+    "replica": false
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "scalable_target",
+   "id": "aws_appautoscaling_target.web",
+   "name": null,
+   "label": "prod-web-scaling",
+   "source_type": "aws_appautoscaling_target",
+   "props": {},
+   "tags": {},
+   "flags": []
+  },
+  {
+   "kind": "sns_topic",
+   "id": "aws_sns_topic.alerts",
+   "name": "prod-web-alerts",
+   "label": "prod-web-alerts",
+   "source_type": "aws_sns_topic",
+   "props": {
+    "fifo": false
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "target_group",
+   "id": "aws_lb_target_group.web",
+   "name": "prod-web-tg",
+   "label": "prod-web-tg",
+   "source_type": "aws_lb_target_group",
+   "props": {
+    "protocol": "HTTP",
+    "target_type": "ip"
+   },
+   "tags": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "flags": [],
+   "env": "prod"
+  }
+ ],
+ "relations": [
+  {
+   "from": "aws_lb.web",
+   "rel": "routes_to",
+   "to": "aws_lb_target_group.web"
+  },
+  {
+   "from": "aws_ecs_service.web",
+   "rel": "runs_on",
+   "to": "aws_ecs_cluster.main"
+  },
+  {
+   "from": "aws_lb_target_group.web",
+   "rel": "routes_to",
+   "to": "aws_ecs_service.web"
+  },
+  {
+   "from": "aws_appautoscaling_target.web",
+   "rel": "scales",
+   "to": "aws_ecs_service.web"
+  }
+ ],
+ "routes": [],
+ "existing_alarms": [
+  {
+   "id": "aws_cloudwatch_metric_alarm.db_cpu",
+   "name": "prod-db-cpu",
+   "namespace": "AWS/RDS",
+   "metric": "CPUUtilization",
+   "targets": [
+    "aws_db_instance.main"
+   ],
+   "stat": null,
+   "threshold": 80,
+   "comparison": null,
+   "has_actions": false
+  }
+ ],
+ "observability": {
+  "dashboards": [],
+  "log_groups": [
+   {
+    "id": "aws_cloudwatch_log_group.web",
+    "name": "/ecs/prod-web",
+    "retention_days": null
+   }
+  ],
+  "signals": []
+ },
+ "unsupported": [],
+ "warnings": [],
+ "environments": [
+  "prod"
+ ],
+ "unresolved": []
+}

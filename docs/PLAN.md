@@ -50,6 +50,9 @@ the stack contains something that makes them relevant; follow-ups appear only wh
 unlocks them. Round 1 has at most 10 questions, each with a default and a reason. Selection is
 deterministic code over inventory facts, so the same inputs give the same questions.
 
+Optional app hints (an OpenAPI file or README) sharpen the defaults for journeys and
+dependencies; they are never required.
+
 Design, layers, rules and sources: [QUESTIONS.md](QUESTIONS.md). Starter bank:
 [data/question-bank.yaml](../data/question-bank.yaml).
 
@@ -107,6 +110,7 @@ dashboards, Grafana and Datadog AI assistants, the platform-skills observability
 - [ ] 5. Parity test: four formats, one inventory
 - [ ] 6. Metric map for the 8 resource types above
 - [ ] 7. Fact extraction, question selector over `data/question-bank.yaml`, and the designer logic
+- [ ] 7b. Optional app-hints reader (OpenAPI, README) feeding question defaults
 - [ ] 8. CloudWatch generator, then Prometheus with YACE, then Grafana
 - [ ] 9. Eval harness and baseline comparison
 - [ ] 10. README, demo GIF, `v0.1` tag

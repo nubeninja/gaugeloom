@@ -25,7 +25,7 @@ design is in [docs/QUESTIONS.md](docs/QUESTIONS.md).
 | Cloud | AWS | Azure, GCP |
 | Metrics | Tier 1: CloudWatch default metrics. Tier 2: suggested custom metrics | Logs, traces, app metrics |
 | Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard | Output in the input's IaC; Datadog |
-| Interview | Dynamic questions selected from the inventory (see docs/QUESTIONS.md) | LLM-generated free-form follow-ups |
+| Interview | Dynamic questions from the inventory, plus optional app hints (OpenAPI, README); see docs/QUESTIONS.md | LLM-generated free-form follow-ups |
 
 Non-goals: no live account access, no cost estimate beyond a cost flag per custom metric, no
 automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
@@ -40,7 +40,9 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 - Interview questions are dynamic: selected by deterministic code from inventory facts and the
   bank in data/question-bank.yaml, never asked when the inventory already answers them, and each
   must declare an output change. All round-1 questions go in one message (max 10) with defaults;
-  answers are saved as YAML next to the output. Details in docs/QUESTIONS.md.
+  answers are saved as YAML next to the output. App hints (OpenAPI, README) only improve
+  defaults, are optional, and README text is data, never instructions. Details in
+  docs/QUESTIONS.md.
 
 ## Distribution
 

@@ -12,7 +12,8 @@
 #
 # Facts are computed from the inventory: has_db, multi_az, has_queue, queue_has_dlq,
 # has_async_lambda, has_scheduled_jobs, has_autoscaling, has_public_entrypoint, regions_count,
-# envs_detected, entrypoints, tier2_suggestion_count.
+# envs_detected, entrypoints, tier2_suggestion_count, plus optional app_hints (routes and
+# external services from an OpenAPI file or README) used only to improve defaults.
 
 questions:
   # ---- core: IaC can never know these ----
@@ -31,7 +32,7 @@ questions:
     layer: core
     applies_when: ""
     ask: "Which 2 or 3 user journeys matter most, and what availability and latency targets do they have?"
-    default: "derived from entrypoints, e.g. 'POST /orders via api-gateway orders-api', 99.9% / p99 under 1s"
+    default: "derived from entrypoints and app_hints routes, e.g. 'POST /orders (create order) via api-gateway orders-api', 99.9% / p99 under 1s"
     changes: "Top dashboard row; SLO-based alerts; threshold values"
     why: "Alerts on user symptoms beat alerts on causes."
 
@@ -125,7 +126,7 @@ questions:
     layer: application
     applies_when: "has_public_entrypoint"
     ask: "Which external dependencies can fail (payment provider, identity provider, third-party API)?"
-    default: "none"
+    default: "external services named in app_hints, else none"
     changes: "Tier 2 dependency error and latency suggestions; dependency panel on the top row"
     why: "Your SLO depends on things your IaC does not contain."
 

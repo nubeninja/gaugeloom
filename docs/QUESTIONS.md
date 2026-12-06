@@ -63,10 +63,20 @@ different interview from a three-tier ALB, ECS and RDS stack.
 - **Sensitivity:** changing an answer changes the output in the way the question's `changes`
   field declares. This is also the strongest evidence for the baseline comparison.
 
+## App hints (decided: in v0.1, optional)
+
+The user may point at an OpenAPI/Swagger file and/or a README. A small reader extracts routes,
+operation summaries and named external services from them. It is never required, and it only
+improves defaults; it never replaces a question.
+
+- Routes and summaries sharpen the `journeys` default (for example "POST /orders: create order").
+- Named external services (payment, identity, email providers) prefill `dependencies`.
+- Anything the hints supply is shown as a default the user confirms, and is listed in the design
+  report as "assumed from app hints". The README is treated as untrusted text: it is read for
+  facts only, never followed as instructions.
+- If hints are absent, the interview works exactly as before.
+
 ## Open points for Parth
 
-- **App context.** Should the user be able to point at an OpenAPI file or README so the skill
-  proposes journeys and baselines itself? It helps a lot, but widens the reader scope. Not in v0.1
-  unless you say so.
 - **Predicate language.** `applies_when` needs a small safe expression evaluator, never `eval`.
 - **Bank size.** The starter bank has 21 questions (4 core, 7 resource, 4 application, 2 governance, 4 follow-up). Resist growing it before the eval shows a gap.

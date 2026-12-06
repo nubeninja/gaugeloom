@@ -1,0 +1,11 @@
+{
+  "name": "gaugeloom-solo",
+  "owner": { "name": "Parth Mewada" },
+  "plugins": [
+    {
+      "name": "gaugeloom",
+      "source": "./",
+      "description": "IaC-driven observability design for AWS: dashboards, alerts and metric choices."
+    }
+  ]
+}

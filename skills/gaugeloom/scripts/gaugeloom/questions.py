@@ -90,8 +90,11 @@ def _render(q: dict, facts: dict) -> dict:
     }
 
 
-def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None) -> dict:
-    """Round 1: every applicable question, ranked, capped at 10. The rest use defaults."""
+def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None, cap: int = ROUND1_CAP) -> dict:
+    """Round 1: every applicable question, ranked, capped at 10. The rest use defaults.
+
+    ``answered`` skips questions already settled (asked before the IaC was read); ``cap`` is
+    what is left of the round-1 budget of 10 after those."""
     bank = bank or load_bank()
     answered = answered or {}
     applicable = []
@@ -106,7 +109,7 @@ def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = 
         item = _render(q, facts)
         if q["id"] in answered:
             continue
-        (asked if len(asked) < ROUND1_CAP else assumed).append(item)
+        (asked if len(asked) < cap else assumed).append(item)
     return {
         "round": 1,
         "questions": asked,

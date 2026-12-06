@@ -21,7 +21,7 @@ design is in [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
 | Area | In v0.1 | Later |
 |---|---|---|
-| IaC input | CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (plan JSON) | Pulumi, Bicep, Kubernetes |
+| IaC input | CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (state or plan JSON) | Pulumi, Bicep, Kubernetes |
 | Cloud | AWS | Azure, GCP |
 | Metrics | Tier 1: CloudWatch default metrics. Tier 2: suggested custom metrics | Logs, traces, app metrics |
 | Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard; dashboard preview and metric catalog; IaC patch for CloudFormation and Terraform/OpenTofu, applied only after approval (Parth, 2026-12-06) | CDK constructs; Datadog |
@@ -34,7 +34,7 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 ## Architecture decisions
 
 - Two readers for four formats: CDK goes through the CloudFormation reader after `cdk synth`;
-  OpenTofu shares the Terraform reader via plan JSON. Never parse HCL directly.
+  OpenTofu shares the Terraform reader via plan or state JSON (`terraform show -json`). Never parse HCL directly.
 - The inventory is the contract: one architecture in all four formats must give an identical
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.

@@ -47,6 +47,58 @@ def test_hcl_is_rejected_with_instructions(tmp_path):
         inventory.build_inventory([tf])
 
 
+def test_state_json_gives_the_same_inventory_as_the_plan():
+    plan = inventory.build_inventory([FIXTURES / "three-tier" / "terraform.plan.json"])
+    state = inventory.build_inventory([FIXTURES / "three-tier" / "terraform.state.json"])
+    assert inventory.comparable(state) == inventory.comparable(plan)
+    assert state["regions"] == ["eu-west-1"]  # from the ARNs; a state has no provider config
+    assert any("read from a Terraform state" in w for w in state["warnings"])
+
+
+def test_state_relations_cross_modules_and_skip_ambiguous_values(tmp_path):
+    tg = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/api-tg/73e2d6bc24d8a067"
+    lb = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:loadbalancer/app/api-alb/50dc6c495c0c9188"
+
+    def r(addr, values):
+        rtype, name = addr.split(".")[-2:]
+        return {"address": addr, "mode": "managed", "type": rtype, "name": name, "values": values}
+
+    state = {
+        "values": {
+            "root_module": {
+                "child_modules": [
+                    {
+                        "address": "module.alb",
+                        "resources": [
+                            r("module.alb.aws_lb.this", {"arn": lb, "name": "api-alb", "load_balancer_type": "application"}),
+                            r("module.alb.aws_lb_target_group.this", {"arn": tg, "name": "api-tg", "protocol": "HTTP"}),
+                            r(
+                                "module.alb.aws_lb_listener.http",
+                                {"arn": lb + "/l1", "load_balancer_arn": lb, "default_action": [{"target_group_arn": tg}]},
+                            ),
+                        ],
+                    },
+                    {
+                        "address": "module.nodes",
+                        "resources": [
+                            r("module.nodes.aws_autoscaling_group.a", {"name": "shared-name", "target_group_arns": [tg]}),
+                            r("module.nodes.aws_sqs_queue.q", {"name": "shared-name"}),
+                        ],
+                    },
+                ]
+            }
+        }
+    }
+    f = tmp_path / "state.json"
+    f.write_text(json.dumps(state))
+    inv = inventory.build_inventory([f])
+    rels = {(r["from"], r["rel"], r["to"]) for r in inv["relations"]}
+    assert ("module.alb.aws_lb_target_group.this", "routes_to", "module.nodes.aws_autoscaling_group.a") in rels
+    assert ("module.alb.aws_lb.this", "routes_to", "module.alb.aws_lb_target_group.this") in rels
+    assert inv["regions"] == ["eu-central-1"]
+    assert not any(r["to"] == "module.nodes.aws_sqs_queue.q" for r in inv["relations"])  # "shared-name" is ambiguous
+
+
 def test_unresolved_names_are_flagged_not_guessed(tmp_path):
     tpl = tmp_path / "t.yaml"
     tpl.write_text("Resources:\n  Q:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: !Sub '${AWS::StackName}-q'\n")
@@ -68,10 +120,10 @@ def test_cfn_yaml_loader_stays_safe(tmp_path):
 
 EXPECTED_ROUND1 = {
     "serverless-api": [
+        "dashboard_home",  # asked first: the preview is drawn as this tool
         "downtime_cost",
         "journeys",
         "oncall",
-        "dashboard_home",
         "tooling",
         "observability_outside_iac",  # nothing found in the IaC
         "rto_rpo",
@@ -80,10 +132,10 @@ EXPECTED_ROUND1 = {
         "scheduled_jobs",
     ],  # budget now falls past the cap and uses its default
     "three-tier": [
+        "dashboard_home",
         "downtime_cost",
         "journeys",
         "oncall",
-        "dashboard_home",
         "tooling",
         "rto_rpo",
         "scaling_headroom",
@@ -543,3 +595,47 @@ def test_rerun_refuses_to_overwrite_edited_files(tmp_path):
     f.write_text(f.read_text() + " ")
     assert run._edited_files(tmp_path) == ["cloudwatch/dashboard.json"]
     assert _json.loads((tmp_path / "design.json").read_text())["stage"] == "code"
+
+
+def _run():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "gaugeloom" / "scripts"))
+    import run
+
+    return run
+
+
+def test_core_questions_need_no_iac_and_the_iac_adds_the_rest(tmp_path):
+    run = _run()
+    out = tmp_path / "out"
+    assert run.main(["questions", "--no-iac", "-o", str(out)]) == 0
+    core = yaml.safe_load((out / "questions.yaml").read_text())
+    ids = [q["id"] for q in core["questions"]]
+    assert ids[0] == "dashboard_home" and "downtime_cost" in ids and "oncall" in ids
+    assert all(q["layer"] == "core" or q["id"] == "last_incident" for q in core["questions"])
+    inv = tmp_path / "inv.json"
+    assert run.main(["inventory", str(FIXTURES / "three-tier" / "terraform.state.json"), "-o", str(inv)]) == 0
+    answers = out / "answers.yaml"
+    assert run.main(["questions", str(inv), "--answers", str(answers), "-o", str(out)]) == 0
+    r2 = yaml.safe_load((out / "questions-round2.yaml").read_text())
+    new = [q["id"] for q in r2["from_iac"]]
+    assert new and not set(new) & set(ids)  # nothing asked twice
+    assert len(ids) + len(new) <= questions.ROUND1_CAP
+    merged = yaml.safe_load(answers.read_text())
+    assert set(new) <= set(merged) and set(new) <= set(merged["_unanswered"])
+    assert run.main(["questions", "-o", str(out)]) == 2  # needs an inventory or --no-iac
+
+
+def test_all_writes_code_only_after_approval(tmp_path):
+    run = _run()
+    plan = str(FIXTURES / "three-tier" / "terraform.plan.json")
+    answers = tmp_path / "answers.yaml"
+    answers.write_text(yaml.safe_dump(answers_for("three-tier")))
+    out = tmp_path / "out"
+    assert run.main(["all", plan, "--answers", str(answers), "-o", str(out)]) == 0
+    assert (out / "preview" / "dashboard.html").exists()
+    assert not (out / "cloudwatch").exists() and not (out / "grafana").exists()
+    assert run.main(["all", plan, "--answers", str(answers), "-o", str(out), "--approved"]) == 0
+    assert (out / "cloudwatch" / "alarms.yaml").exists()

@@ -96,3 +96,9 @@ Networking, IAM, logs, KMS and packaging types are ignored.
   `after_unknown` and are flagged. Relations come from `configuration` expression references.
   Instances created by `count` and `for_each` map back to their configuration address.
   Resources planned only for deletion are left out.
+- **Terraform state** (`terraform show -json` with no plan file) has `values` instead of
+  `planned_values` and no `configuration`. Relations are recovered by value: an attribute that
+  holds another resource's ARN, name, identifier, URL or ID (also inside JSON strings, and path
+  segments such as `service/<cluster>/<service>`) refers to it, when exactly one resource has that
+  value. This also finds references across modules. Regions come from the ARNs. A warning
+  records that the inventory came from a state.

@@ -771,6 +771,9 @@ def _tf_refs(expr: Any, prefix: str) -> set[str]:
     found: set[str] = set()
     if isinstance(expr, dict):
         for ref in expr.get("references") or []:
+            if ref.startswith(_ABS):  # absolute address recovered from state values (see _tf_state_as_plan)
+                found.add(ref[len(_ABS) :])
+                continue
             parts = ref.split(".")
             # aws_sqs_queue.dlq.arn -> aws_sqs_queue.dlq ; module refs are skipped
             if parts and parts[0].startswith("aws_") and len(parts) >= 2:
@@ -789,13 +792,85 @@ def _tf_prefix(address: str) -> str:
     return m.group(1) if m else ""
 
 
+_ABS = "@abs:"
+_ARN_REGION = re.compile(r"arn:aws[a-z-]*:[a-z0-9-]+:([a-z]{2}(?:-[a-z]+)+-\d):")
+
+
+def _is_state(doc: Any) -> bool:
+    return isinstance(doc, dict) and "planned_values" not in doc and isinstance((doc.get("values") or {}).get("root_module"), dict)
+
+
+def _tf_state_as_plan(state: dict, inv: dict, path: Path) -> dict:
+    """Turn `terraform show -json` of a state into the plan shape the reader expects.
+
+    A state has values but no configuration, so relations cannot come from config references.
+    They are recovered by matching values instead: an attribute that holds another resource's
+    ARN, name, URL or long ID (also inside JSON strings such as a redrive policy) refers to it.
+    Unlike a plan, this also finds references across modules. Region comes from the ARNs.
+    """
+    root = state["values"]["root_module"]
+    resources = [r for r in _tf_planned(root) if r.get("mode", "managed") == "managed"]
+    exact: dict[str, set[str]] = {}
+    arns: dict[str, str] = {}
+    for r in resources:
+        v = r.get("values") or {}
+        addr = _strip_index(r["address"])
+        for key in ("arn", "arn_suffix", "name", "identifier", "url", "id", "invoke_arn", "function_name", "bucket"):
+            x = v.get(key)
+            if isinstance(x, str) and len(x) >= 4:
+                exact.setdefault(x, set()).add(addr)
+                if x.startswith("arn:"):
+                    arns[x] = addr
+                    m = _ARN_REGION.match(x)
+                    if m and m.group(1) not in inv["regions"]:
+                        inv["regions"].append(m.group(1))
+
+    def refs(value: Any, own: str) -> set[str]:
+        out: set[str] = set()
+        if isinstance(value, dict):
+            for x in value.values():
+                out |= refs(x, own)
+        elif isinstance(value, list):
+            for x in value:
+                out |= refs(x, own)
+        elif isinstance(value, str):
+            hit = exact.get(value, set()) - {own}
+            if len(hit) == 1:  # an ambiguous name or ID is not a reference
+                out |= hit
+            elif "arn:" in value and value not in arns:  # ARN inside a JSON string or a longer value
+                out |= {a for arn, a in arns.items() if arn in value}
+            elif not hit and "/" in value and not value.startswith("arn:"):  # e.g. service/<cluster>/<service>
+                for part in value.split("/"):
+                    if len(exact.get(part, set()) - {own}) == 1:
+                        out |= exact[part] - {own}
+        out.discard(own)
+        return out
+
+    config: dict[str, dict] = {}
+    for r in resources:
+        addr = _strip_index(r["address"])
+        exprs = {}
+        for attr, value in (r.get("values") or {}).items():
+            found = refs(value, addr)
+            if found:
+                exprs[attr] = {"references": sorted(_ABS + f for f in found)}
+        config.setdefault(addr, {"address": addr, "expressions": exprs})
+    inv["warnings"].append(
+        f"{path}: read from a Terraform state, not a plan: relations are matched by value, and resources not yet applied are missing"
+    )
+    return {"planned_values": state["values"], "_state_config": config}
+
+
 def read_terraform_plan(paths: list[Path], fmt: str = "terraform") -> dict:
     inv = _empty_inventory(fmt, [str(p) for p in paths])
     for path in paths:
         plan = json.loads(path.read_text(encoding="utf-8"))
-        if "planned_values" not in plan:
+        if _is_state(plan):
+            plan = _tf_state_as_plan(plan, inv, path)
+        elif "planned_values" not in plan:
             raise ValueError(
-                f"{path}: not a plan JSON. Run `terraform plan -out plan.out && terraform show -json plan.out > plan.json` "
+                f"{path}: neither a plan JSON nor a state JSON. Run `terraform show -json > state.json` (reads the current "
+                "state, no plan needed) or `terraform plan -out plan.out && terraform show -json plan.out > plan.json` "
                 "(or the same with `tofu`). HCL is never parsed directly."
             )
         _read_tf_plan(plan, inv)
@@ -803,7 +878,7 @@ def read_terraform_plan(paths: list[Path], fmt: str = "terraform") -> dict:
 
 
 def _read_tf_plan(plan: dict, inv: dict) -> None:
-    config = _tf_config((plan.get("configuration") or {}).get("root_module") or {})
+    config = plan.get("_state_config") or _tf_config((plan.get("configuration") or {}).get("root_module") or {})
     unknown_by_addr = {}
     for rc in plan.get("resource_changes") or []:
         unknown_by_addr[rc["address"]] = (rc.get("change") or {}).get("after_unknown") or {}
@@ -1204,16 +1279,17 @@ def detect_format(path: Path) -> str:
         raise ValueError(f"{path}: directory without *.template.json (run `cdk synth` first, or pass a file)")
     if path.suffix == ".json":
         head = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(head, dict) and "planned_values" in head:
-            return "terraform"  # OpenTofu writes the same plan format; pass --format opentofu to label it
+        if isinstance(head, dict) and ("planned_values" in head or _is_state(head)):
+            return "terraform"  # OpenTofu writes the same plan and state format; pass --format opentofu to label it
         if isinstance(head, dict) and "Resources" in head:
             return "cdk" if "CDKMetadata" in head.get("Resources", {}) else "cloudformation"
-        raise ValueError(f"{path}: JSON is neither a plan (planned_values) nor a template (Resources)")
+        raise ValueError(f"{path}: JSON is neither a plan (planned_values), a state (values) nor a template (Resources)")
     if path.suffix in (".yaml", ".yml", ".template"):
         return "cloudformation"
     if path.suffix in (".tf", ".hcl"):
         raise ValueError(
-            f"{path}: HCL is not read directly. Run `terraform plan -out plan.out && terraform show -json plan.out > plan.json`."
+            f"{path}: HCL is not read directly. Run `terraform show -json > state.json` (current state, no plan needed) "
+            "or `terraform plan -out plan.out && terraform show -json plan.out > plan.json`."
         )
     raise ValueError(f"{path}: unknown IaC format")
 
@@ -1233,6 +1309,11 @@ def build_inventory(paths: list[str | Path], parameters: dict | None = None, fmt
     for p in ps:
         files.extend(sorted(p.glob("*.template.json")) if p.is_dir() else [p])
     return read_cloudformation(files, fmt, parameters)
+
+
+def empty() -> dict:
+    """An inventory with nothing in it, for asking the core questions before the IaC is read."""
+    return _finish(_empty_inventory("none", []))
 
 
 def comparable(inv: dict) -> dict:

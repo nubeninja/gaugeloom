@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import observability as obs
+
 ENTRY_KINDS = ("apigw_rest_api", "apigw_v2_api", "load_balancer")
 COMPUTE_KINDS = ("lambda_function", "ecs_service", "ec2_instance", "autoscaling_group", "eks_cluster")
 DB_KINDS = ("rds_instance", "rds_cluster", "dynamodb_table")
@@ -58,6 +60,9 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "envs": list(inv.get("environments") or []),
         "entrypoints": eps,
         "existing_alarm_count": len(inv.get("existing_alarms") or []),
+        "has_existing_observability": obs.has_existing(inv),
+        "existing_tools": obs.tools(inv),
+        "iac_format": (inv.get("source") or {}).get("format"),
         "unresolved_count": len(inv.get("unresolved") or []),
         "resource_count": len(inv["resources"]),
         "app_hints": bool(app_hints and (app_hints.get("routes") or app_hints.get("services"))),
@@ -74,5 +79,6 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "scheduled": [fn["label"] for fn in lambdas if fn["props"].get("scheduled")],
         "autoscaling": [r["label"].removesuffix("-scaling") for r in of_kind(inv, "autoscaling_group", "scalable_target")],
         "entrypoint": [e["label"] for e in eps],
+        "existing_obs": obs.summary(inv),
     }
     return facts

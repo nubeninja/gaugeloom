@@ -33,7 +33,10 @@
    "name": "v1",
    "label": "v1",
    "source_type": "aws_api_gateway_stage",
-   "props": {},
+   "props": {
+    "access_logs": false,
+    "tracing": false
+   },
    "tags": {},
    "flags": []
   },
@@ -80,6 +83,7 @@
     "memory_mb": 256,
     "reserved_concurrency": null,
     "has_dlq": false,
+    "tracing": false,
     "invoked_async": false,
     "polls": [],
     "scheduled": false,
@@ -103,6 +107,7 @@
     "memory_mb": 512,
     "reserved_concurrency": 20,
     "has_dlq": false,
+    "tracing": false,
     "invoked_async": false,
     "polls": [
      "aws_sqs_queue.orders"
@@ -128,6 +133,7 @@
     "memory_mb": 128,
     "reserved_concurrency": null,
     "has_dlq": false,
+    "tracing": false,
     "invoked_async": false,
     "polls": [],
     "scheduled": false,
@@ -151,6 +157,7 @@
     "memory_mb": 1024,
     "reserved_concurrency": null,
     "has_dlq": false,
+    "tracing": false,
     "invoked_async": true,
     "polls": [],
     "scheduled": true,
@@ -255,6 +262,11 @@
   }
  ],
  "existing_alarms": [],
+ "observability": {
+  "dashboards": [],
+  "log_groups": [],
+  "signals": []
+ },
  "unsupported": [],
  "warnings": [],
  "environments": [

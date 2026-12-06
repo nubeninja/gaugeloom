@@ -63,6 +63,13 @@ different interview from a three-tier ALB, ECS and RDS stack.
 - **Sensitivity:** changing an answer changes the output in the way the question's `changes`
   field declares. This is also the strongest evidence for the baseline comparison.
 
+## Dashboard home
+
+`dashboard_home` (core, skipped when the IaC has Amazon Managed Grafana) asks where the dashboards live:
+CloudWatch, Grafana on EC2, Grafana self-hosted, or Grafana Cloud. It changes the preview skin and which
+dashboard file is generated. Because it takes a core slot under the cap of 10, on larger stacks the last
+resource or application question moves to its default.
+
 ## App hints (decided: in v0.1, optional)
 
 The user may point at an OpenAPI/Swagger file and/or a README. A small reader extracts routes,

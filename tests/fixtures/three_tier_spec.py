@@ -22,6 +22,7 @@ THREE_TIER = [
         refs={"load_balancer_arn": ["aws_lb.web.arn"], "default_action": ["aws_lb_target_group.web.arn"]},
     ),
     R("aws_ecs_cluster.main", {"name": "prod-cluster", "tags": TAGS, "tags_all": TAGS}),
+    R("aws_cloudwatch_log_group.web", {"name": "/ecs/prod-web", "retention_in_days": 0}),
     R(
         "aws_ecs_service.web",
         {"name": "prod-web", "launch_type": "FARGATE", "desired_count": 3, "tags": TAGS, "tags_all": TAGS},

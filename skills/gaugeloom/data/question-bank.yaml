@@ -17,7 +17,8 @@
 # Facts (scripts/gaugeloom/facts.py): has_db, has_relational_db, multi_az, has_queue,
 # queue_has_dlq, queue_missing_dlq, has_async_lambda, has_scheduled_jobs, has_autoscaling,
 # has_public_entrypoint, has_compute, has_eks, has_amp, has_amg, regions_count, envs_detected,
-# existing_alarm_count, unresolved_count, tier2_suggestion_count, app_hints.
+# existing_alarm_count, has_existing_observability, unresolved_count, tier2_suggestion_count,
+# app_hints.
 
 questions:
   # ---- core: IaC can never know these ----
@@ -54,6 +55,15 @@ questions:
     follow_ups:
       - {when: "value == 'nobody'", ask_id: digest_only}
 
+  - id: dashboard_home
+    layer: core
+    applies_when: "not has_amg"
+    ask: "Where should the dashboards live: CloudWatch, Grafana on an EC2 instance, Grafana self-hosted on your own machine or cluster, or Grafana Cloud? I will draw a sample of that tool for you to review before any code is written."
+    default: cloudwatch
+    answer: "one of: cloudwatch | grafana_ec2 | grafana_self_hosted | grafana_cloud"
+    changes: "Preview look (CloudWatch console or Grafana); which dashboard file is generated (CloudWatch dashboard or Grafana dashboard, so grafana_* adds the grafana output); Grafana data-source setup notes (EC2 instance role, local credentials, or an IAM user for Grafana Cloud)"
+    why: "You approve a picture of the real tool, then it becomes code."
+
   - id: tooling
     layer: core
     applies_when: ""
@@ -64,6 +74,17 @@ questions:
     why: "Decides which generators run."
     follow_ups:
       - {when: "'prometheus' in outputs", ask_id: existing_prometheus}
+
+  - id: observability_outside_iac
+    layer: core
+    applies_when: "not has_existing_observability"
+    ask: "I found no alarms, dashboards or monitoring agents in the IaC. Do you already monitor this stack outside it (alarms made in the console, Datadog, New Relic, Grafana, Prometheus)? If yes, with which tools?"
+    default: {exists: false, tools: []}
+    answer: "{exists: bool, tools: list of tool names}"
+    changes: "When yes: a follow-up on what those tools already alert on; matching alerts are skipped or listed to retire, and the report says which tools gaugeloom cannot write to"
+    why: "Two alerts for one problem teach people to ignore both."
+    follow_ups:
+      - {when: "exists", ask_id: external_coverage}
 
   # ---- resource-driven: asked only when the resource exists ----
   - id: rto_rpo
@@ -183,6 +204,16 @@ questions:
     changes: "Alarm generation per environment"
     why: "Non-production alerts are the quickest road to alert fatigue."
 
+  - id: integration
+    layer: governance
+    applies_when: "has_existing_observability"
+    subject: existing_obs
+    ask: "I found {resource} in your IaC. Should new alarms and fixes go into your existing IaC (I show every change for your approval first) or into a separate gaugeloom stack?"
+    default: existing_iac
+    answer: "one of: existing_iac | separate_stack"
+    changes: "existing_iac writes iac-patch/: alarms that reference your resources directly, plus fixes to your existing alarms and settings; separate_stack keeps everything in cloudwatch/alarms.yaml"
+    why: "Alarms that live next to the resources they watch get reviewed and changed together."
+
   - id: budget
     layer: governance
     applies_when: "tier2_suggestion_count > 0"
@@ -228,3 +259,12 @@ questions:
     answer: "{exporter: none | yace | cloudwatch_exporter, receivers: list of receiver names}"
     changes: "Whether a YACE config is generated and which receivers the rules reference"
     why: "Avoids a second exporter next to yours."
+
+  - id: external_coverage
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "What do those tools already alert on, and should gaugeloom's alerts add to them or replace them?"
+    default: {alerts: [], mode: complement}
+    answer: "{alerts: list of 'resource: metric' entries ('*: metric' means every resource), mode: complement | replace}"
+    changes: "complement: matching alerts are skipped as already covered; replace: every alert is generated and the report lists the old ones to retire"
+    why: "Your existing alerts should not ring twice for the same problem."

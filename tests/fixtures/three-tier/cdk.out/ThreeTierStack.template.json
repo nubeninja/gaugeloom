@@ -122,6 +122,15 @@
     "aws:cdk:path": "Stack/TaskDef/Resource"
    }
   },
+  "WebLogs929D8F07": {
+   "Type": "AWS::Logs::LogGroup",
+   "Properties": {
+    "LogGroupName": "/ecs/prod-web"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/WebLogs/Resource"
+   }
+  },
   "WebService9BE78632": {
    "Type": "AWS::ECS::Service",
    "DependsOn": [

@@ -21,6 +21,8 @@ from typing import Any
 
 import yaml
 
+from . import observability as obs
+
 SCHEMA_VERSION = 1
 
 # ---------------------------------------------------------------------------
@@ -234,6 +236,7 @@ def _empty_inventory(fmt: str, paths: list[str]) -> dict:
         "relations": [],
         "routes": [],
         "existing_alarms": [],
+        "observability": obs.empty(),
         "unsupported": [],
         "warnings": [],
     }
@@ -408,6 +411,8 @@ def read_cloudformation(paths: list[Path], fmt: str = "cloudformation", paramete
                 "resources (APIs, permissions) may be missing. Prefer `sam build` output or "
                 "`aws cloudformation` processed templates for full fidelity."
             )
+        if "Datadog" in json.dumps(template.get("Transform") or ""):
+            obs.signal(inv, "tool", "Datadog", "", "DatadogServerless transform", tool="Datadog")
         _read_cfn_template(template, inv, parameters)
     return _finish(inv)
 
@@ -420,6 +425,9 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
     for lid, res in resources.items():
         rtype = res.get("Type", "")
         props = res.get("Properties") or {}
+        _cfn_observability(lid, rtype, props, r, inv)
+        if rtype in obs.CFN_OBS_TYPES or rtype.startswith(tuple(obs.CFN_TOOL_PREFIXES)):
+            continue
         if rtype in CFN_KINDS:
             kind = CFN_KINDS[rtype]
             name = r.resolve(props.get(CFN_NAME_PROP.get(kind, "Name")))
@@ -545,9 +553,14 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
             inv["existing_alarms"].append(
                 {
                     "id": lid,
+                    "name": r.resolve(props.get("AlarmName")),
                     "namespace": r.resolve(props.get("Namespace")),
                     "metric": r.resolve(props.get("MetricName")),
                     "targets": sorted(_refs_in(props.get("Dimensions"))),
+                    "stat": r.resolve(props.get("Statistic") or props.get("ExtendedStatistic")),
+                    "threshold": _num_or_none(r.resolve(props.get("Threshold"))),
+                    "comparison": r.resolve(props.get("ComparisonOperator")),
+                    "has_actions": bool(props.get("AlarmActions")),
                 }
             )
 
@@ -604,6 +617,7 @@ def _cfn_props(kind: str, props: dict, r: _CfnResolver, resources: dict) -> dict
             "memory_mb": g("MemorySize", 128),
             "reserved_concurrency": g("ReservedConcurrentExecutions"),
             "has_dlq": bool(props.get("DeadLetterConfig")),
+            "tracing": "Active" in (g("Tracing"), g_in(props, "TracingConfig", "Mode", r)),
         }
     if kind == "sqs_queue":
         return {
@@ -641,10 +655,69 @@ def _cfn_props(kind: str, props: dict, r: _CfnResolver, resources: dict) -> dict
     if kind in ("event_rule", "schedule"):
         return {"schedule": g("ScheduleExpression")}
     if kind == "apigw_stage":
-        return {}
+        return {
+            "access_logs": bool(props.get("AccessLogSetting") or props.get("AccessLogSettings")),
+            "tracing": bool(g("TracingEnabled", False)),
+        }
+    if kind == "ecs_cluster":
+        settings = props.get("ClusterSettings") or []
+        on = any(
+            isinstance(x, dict) and x.get("Name") == "containerInsights" and r.resolve(x.get("Value")) in ("enabled", "enhanced")
+            for x in settings
+        )
+        return {"container_insights": on}
     if kind == "sns_topic":
         return {"fifo": bool(g("FifoTopic", False))}
     return {}
+
+
+def g_in(props: dict, outer: str, inner: str, r: _CfnResolver) -> Any:
+    block = props.get(outer)
+    return r.resolve(block.get(inner)) if isinstance(block, dict) else None
+
+
+def _num_or_none(v: Any) -> Any:
+    try:
+        return float(v) if "." in str(v) else int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _cfn_observability(lid: str, rtype: str, props: dict, r: _CfnResolver, inv: dict) -> None:
+    """Record observability the template already defines (see observability.py)."""
+    o = inv["observability"]
+    if rtype in obs.CFN_NATIVE:
+        sig, label = obs.CFN_NATIVE[rtype]
+        if sig == "dashboard":
+            name = r.resolve(props.get("DashboardName"))
+            o["dashboards"].append({"id": lid, "name": None if is_unresolved(name) else name})
+        obs.signal(inv, sig, label, "", rtype)
+    for prefix, tool in obs.CFN_TOOL_PREFIXES.items():
+        if rtype.startswith(prefix):
+            obs.signal(inv, "tool", tool, "", rtype, tool=tool)
+    if rtype == "AWS::Logs::LogGroup":
+        name = r.resolve(props.get("LogGroupName"))
+        o["log_groups"].append(
+            {
+                "id": lid,
+                "name": None if (name is None or is_unresolved(name)) else name,
+                "retention_days": _num_or_none(r.resolve(props.get("RetentionInDays"))),
+            }
+        )
+    elif rtype == "AWS::ECS::TaskDefinition":
+        obs.container_tools(inv, "", [c for c in props.get("ContainerDefinitions") or [] if isinstance(c, dict)])
+    elif rtype in ("AWS::Lambda::Function", "AWS::Serverless::Function"):
+        env = (props.get("Environment") or {}).get("Variables") if isinstance(props.get("Environment"), dict) else None
+        obs.lambda_tools(inv, lid, r.resolve(props.get("FunctionName")), [r.resolve(x) for x in props.get("Layers") or []], env)
+        mode = props.get("Tracing") if rtype == "AWS::Serverless::Function" else (props.get("TracingConfig") or {}).get("Mode")
+        if r.resolve(mode) == "Active":
+            obs.signal(inv, "tracing", "X-Ray tracing", lid, "Lambda tracing Active")
+    elif rtype == "AWS::ApiGateway::Stage" and r.resolve(props.get("TracingEnabled")) is True:
+        obs.signal(inv, "tracing", "X-Ray tracing", "", "API Gateway stage tracing")
+    elif rtype == "AWS::ECS::Cluster":
+        for x in props.get("ClusterSettings") or []:
+            if isinstance(x, dict) and x.get("Name") == "containerInsights" and r.resolve(x.get("Value")) in ("enabled", "enhanced"):
+                obs.signal(inv, "container_insights", "ECS Container Insights", lid, "cluster setting containerInsights")
 
 
 # ---------------------------------------------------------------------------
@@ -764,6 +837,9 @@ def _read_tf_plan(plan: dict, inv: dict) -> None:
                 return unresolved(f"known after apply:{attr}")
             return default
 
+        _tf_observability(addr, rtype, values, inv)
+        if rtype in obs.TF_OBS_TYPES or rtype.startswith(tuple(obs.TF_TOOL_PREFIXES)):
+            continue
         if rtype in TF_KINDS:
             kind = TF_KINDS[rtype]
             name = val(TF_NAME_ATTR.get(kind, "name"))
@@ -887,11 +963,53 @@ def _tf_relations(rtype: str, addr: str, exprs: dict, prefix: str, inv: dict, va
         inv["existing_alarms"].append(
             {
                 "id": addr,
+                "name": values.get("alarm_name"),
                 "namespace": values.get("namespace"),
                 "metric": values.get("metric_name"),
                 "targets": sorted(_tf_refs(exprs.get("dimensions"), prefix)),
+                "stat": values.get("statistic") or values.get("extended_statistic"),
+                "threshold": _num_or_none(values.get("threshold")),
+                "comparison": values.get("comparison_operator"),
+                "has_actions": bool(values.get("alarm_actions")) or bool(exprs.get("alarm_actions")),
             }
         )
+
+
+def _tf_block(values: dict, attr: str) -> dict:
+    v = values.get(attr)
+    if isinstance(v, list):
+        v = v[0] if v else {}
+    return v if isinstance(v, dict) else {}
+
+
+def _tf_observability(addr: str, rtype: str, values: dict, inv: dict) -> None:
+    """Record observability the plan already defines (see observability.py)."""
+    o = inv["observability"]
+    if rtype in obs.TF_NATIVE:
+        sig, label = obs.TF_NATIVE[rtype]
+        if sig == "dashboard":
+            o["dashboards"].append({"id": addr, "name": values.get("dashboard_name")})
+        obs.signal(inv, sig, label, "", rtype)
+    for prefix, tool in obs.TF_TOOL_PREFIXES.items():
+        if rtype.startswith(prefix):
+            obs.signal(inv, "tool", tool, "", rtype, tool=tool)
+    if rtype == "aws_cloudwatch_log_group":
+        o["log_groups"].append(
+            {"id": addr, "name": values.get("name"), "retention_days": _num_or_none(values.get("retention_in_days")) or None}
+        )
+    elif rtype == "aws_ecs_task_definition":
+        obs.container_tools(inv, "", obs.tf_containers(values.get("container_definitions")))
+    elif rtype == "aws_lambda_function":
+        env = _tf_block(values, "environment").get("variables")
+        obs.lambda_tools(inv, addr, values.get("function_name"), values.get("layers"), env)
+        if _tf_block(values, "tracing_config").get("mode") == "Active":
+            obs.signal(inv, "tracing", "X-Ray tracing", addr, "Lambda tracing Active")
+    elif rtype == "aws_api_gateway_stage" and values.get("xray_tracing_enabled"):
+        obs.signal(inv, "tracing", "X-Ray tracing", "", "API Gateway stage tracing")
+    elif rtype == "aws_ecs_cluster":
+        for x in values.get("setting") or []:
+            if isinstance(x, dict) and x.get("name") == "containerInsights" and x.get("value") in ("enabled", "enhanced"):
+                obs.signal(inv, "container_insights", "ECS Container Insights", addr, "cluster setting containerInsights")
 
 
 def _tf_props(kind: str, val, values: dict) -> dict:
@@ -903,6 +1021,7 @@ def _tf_props(kind: str, val, values: dict) -> dict:
             "memory_mb": val("memory_size", 128),
             "reserved_concurrency": None if rc in (None, -1) else rc,
             "has_dlq": bool(values.get("dead_letter_config")),
+            "tracing": _tf_block(values, "tracing_config").get("mode") == "Active",
         }
     if kind == "sqs_queue":
         return {
@@ -937,6 +1056,14 @@ def _tf_props(kind: str, val, values: dict) -> dict:
         return {"schedule": val("schedule_expression")}
     if kind == "sns_topic":
         return {"fifo": bool(val("fifo_topic", False))}
+    if kind == "apigw_stage":
+        return {"access_logs": bool(values.get("access_log_settings")), "tracing": bool(values.get("xray_tracing_enabled"))}
+    if kind == "ecs_cluster":
+        on = any(
+            isinstance(x, dict) and x.get("name") == "containerInsights" and x.get("value") in ("enabled", "enhanced")
+            for x in values.get("setting") or []
+        )
+        return {"container_insights": on}
     return {}
 
 
@@ -1130,4 +1257,5 @@ def comparable(inv: dict) -> dict:
         ),
         "routes": sorted((ids.get(r["api"], r["api"]), r["method"], r["path"], ids.get(r["target"], r["target"])) for r in inv["routes"]),
         "environments": inv["environments"],
+        "observability": obs.comparable(inv),
     }

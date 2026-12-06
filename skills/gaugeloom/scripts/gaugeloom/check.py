@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -155,6 +156,15 @@ def check_files(out: Path, design: dict) -> tuple[list[str], list[str]]:
                 errors.append(f"promtool: {res.stdout.strip()} {res.stderr.strip()}")
         else:
             warnings.append("promtool not installed; ran the built-in rule checks only (install promtool for a full check)")
+    errors += _check_patch(out, design)
+    for rel in ("metrics-and-alerts.md", "preview/dashboard.html"):
+        p = out / rel
+        if p.exists():
+            text = p.read_text()
+            for a in design["alerts"]:
+                title = a["title"] if rel.endswith(".md") else html.escape(a["title"])
+                if title not in text:
+                    errors.append(f"{rel}: alert {a['id']} is missing")
     report = out / "observability-design.md"
     if report.exists():
         text = report.read_text()
@@ -162,3 +172,49 @@ def check_files(out: Path, design: dict) -> tuple[list[str], list[str]]:
             if a["title"] not in text:
                 errors.append(f"observability-design.md: alert {a['id']} is missing from the report")
     return errors, warnings
+
+
+def _check_patch(out: Path, design: dict) -> list[str]:
+    """IaC patch files must only reference resources the inventory knows, or their own."""
+    errors: list[str] = []
+    inv_path = out / "inventory.json"
+    ids = {r["id"] for r in json.loads(inv_path.read_text())["resources"]} if inv_path.exists() else None
+    cfn = out / "iac-patch" / "cloudformation-additions.yaml"
+    if cfn.exists():
+        add = yaml.safe_load(cfn.read_text())
+        own = set(add.get("Parameters", {})) | set(add["Resources"]) | {"AWS::Region", "AWS::StackName", "AWS::AccountId"}
+        refs: set[str] = set()
+        _refs(add["Resources"], refs)
+        targets = set(refs)
+        for node in json.dumps(add["Resources"]).split('"Fn::GetAtt": [')[1:]:
+            targets.add(node.split('"')[1])
+        subvars: set[str] = set()
+        for r in add["Resources"].values():
+            body = ((r.get("Properties") or {}).get("DashboardBody") or {}).get("Fn::Sub")
+            if isinstance(body, list):
+                subvars |= set(body[1])
+        for t in sorted(targets - own):
+            if ids is not None and t not in ids:
+                errors.append(f"iac-patch/cloudformation-additions.yaml: references {t}, which is not in your template")
+        for sub in re.findall(r"\$\{([^}!]+)\}", json.dumps(add["Resources"])):
+            if sub not in own and sub not in subvars and (ids is None or sub.split(".")[0] not in ids):
+                errors.append(f"iac-patch/cloudformation-additions.yaml: Fn::Sub variable {sub} is undefined")
+    tf = out / "iac-patch" / "gaugeloom-observability.tf"
+    if tf.exists():
+        text = tf.read_text()
+        if text.count("{") != text.count("}"):
+            errors.append("iac-patch/gaugeloom-observability.tf: unbalanced braces")
+        declared = set(re.findall(r'^resource "([a-z0-9_]+)" "([a-z0-9_]+)"', text, re.M))
+        declared_addr = {f"{t}.{n}" for t, n in declared}
+        for addr in sorted(set(re.findall(r"\b(aws_[a-z0-9_]+\.[a-z0-9_]+)(?:\[[^\]]*\])?\.[a-z_]+", text)) - declared_addr):
+            if ids is not None and not any(i == addr or i.startswith(addr + "[") for i in ids):
+                errors.append(f"iac-patch/gaugeloom-observability.tf: references {addr}, which is not in your plan")
+        variables = set(re.findall(r'^variable "([a-z0-9_]+)"', text, re.M))
+        for v in sorted(set(re.findall(r"\bvar\.([a-z0-9_]+)", text)) - variables):
+            errors.append(f"iac-patch/gaugeloom-observability.tf: var.{v} is not declared")
+        tpl = out / "iac-patch" / "gaugeloom-dashboard.json.tftpl"
+        if tpl.exists():
+            passed = set(re.findall(r"^    ([A-Za-z0-9_]+) = ", text, re.M))
+            for ph in sorted(set(re.findall(r"\$\{([A-Za-z0-9_]+)\}", tpl.read_text())) - passed):
+                errors.append(f"iac-patch/gaugeloom-dashboard.json.tftpl: ${{{ph}}} is not passed to templatefile")
+    return errors

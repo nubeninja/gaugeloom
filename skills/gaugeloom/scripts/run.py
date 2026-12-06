@@ -3,7 +3,8 @@
 
 run.py inventory IAC... [--format opentofu] [--param KEY=VALUE] -o inventory.json
 run.py questions inventory.json [--hints openapi.yaml README.md] [--answers answers.yaml] -o OUT_DIR
-run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15]
+run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15] [--preview] [--force]
+run.py learn OUT_DIR edits.json [--generalize]       (edits.json comes from the preview's Export edits button)
 run.py check OUT_DIR
 run.py all IAC... --answers answers.yaml -o OUT_DIR      (inventory + design + check)
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import yaml  # noqa: E402
-from gaugeloom import check, design, facts, generate, hints, inventory, questions  # noqa: E402
+from gaugeloom import check, design, facts, generate, hints, inventory, learn, questions  # noqa: E402
 
 
 def _inv(args) -> dict:
@@ -64,15 +65,37 @@ def cmd_questions(args) -> int:
     return 0
 
 
-def _design(inv: dict, answers_path: str, out: Path, budget: int | None, region: str | None = None) -> int:
+def _edited_files(out: Path) -> list[str]:
+    """Generated code files whose content no longer matches what the last run wrote."""
+    p = out / "design.json"
+    if not p.exists():
+        return []
+    import hashlib  # noqa: PLC0415
+
+    old = json.loads(p.read_text()).get("file_hashes") or {}
+    return [rel for rel, h in old.items() if (out / rel).exists() and hashlib.sha256((out / rel).read_bytes()).hexdigest() != h]
+
+
+def _design(
+    inv: dict, answers_path: str, out: Path, budget: int | None, region: str | None = None, preview: bool = False, force: bool = False
+) -> int:
+    edited = _edited_files(out)
+    if edited and not force:
+        print(
+            f"error: you edited generated files ({', '.join(edited)}); a re-run would overwrite them. Move them aside or pass --force.",
+            file=sys.stderr,
+        )
+        return 2
     if region and not inv.get("regions"):
         inv["regions"] = [region]
     answers = yaml.safe_load(Path(answers_path).read_text()) or {}
     unanswered = answers.pop("_unanswered", []) or []
     answers["_assumed"] = [f"{q}: {json.dumps(answers.get(q), default=str)}" for q in unanswered if q in answers]
     mmap = design.load_map()
-    d = design.design(inv, answers, mmap, budget)
-    written = generate.write_all(d, out, mmap, inventory=inv, answers={k: v for k, v in answers.items() if k != "_assumed"})
+    d = design.design(inv, answers, mmap, budget, overrides=learn.load_overrides(out))
+    written = generate.write_all(
+        d, out, mmap, inventory=inv, answers={k: v for k, v in answers.items() if k != "_assumed"}, preview_only=preview
+    )
     sev = {}
     for a in d["alerts"]:
         sev[a["severity"]] = sev.get(a["severity"], 0) + 1
@@ -87,7 +110,22 @@ def _design(inv: dict, answers_path: str, out: Path, budget: int | None, region:
 
 def cmd_design(args) -> int:
     inv = json.loads(Path(args.inventory).read_text())
-    return _design(inv, args.answers, Path(args.output), args.budget, args.region)
+    return _design(inv, args.answers, Path(args.output), args.budget, args.region, args.preview, args.force)
+
+
+def cmd_learn(args) -> int:
+    out = Path(args.output)
+    d = json.loads((out / "design.json").read_text())
+    edits = json.loads(Path(args.edits).read_text())
+    ov, changed, suggestions = learn.apply_edits(learn.load_overrides(out), edits, d, args.generalize)
+    (out / "overrides.yaml").write_text("# Your edits from the preview. Re-run design to apply them.\n" + generate.dump_yaml(ov))
+    print(f"recorded {len(changed)} change(s) -> {out / 'overrides.yaml'}")
+    for c in changed:
+        print(f"  {c}")
+    for s in suggestions:
+        print(f"worth a look: {s}")
+    print("next: re-run design (add --preview to review again before code is written)")
+    return 0
 
 
 def _check(out: Path) -> int:
@@ -139,7 +177,15 @@ def main(argv=None) -> int:
     sp.add_argument("-o", "--output", default="gaugeloom-out")
     sp.add_argument("--budget", type=int)
     sp.add_argument("--region", help="AWS region when the IaC does not pin one (CloudFormation, CDK)")
+    sp.add_argument("--preview", action="store_true", help="write the review files only; generate code after approval")
+    sp.add_argument("--force", action="store_true", help="overwrite generated files even if you edited them")
     sp.set_defaults(fn=cmd_design)
+
+    sp = sub.add_parser("learn")
+    sp.add_argument("output")
+    sp.add_argument("edits")
+    sp.add_argument("--generalize", action="store_true", help="apply each change to every alert on the same resource type and metric")
+    sp.set_defaults(fn=cmd_learn)
 
     sp = sub.add_parser("check")
     sp.add_argument("output")

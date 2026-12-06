@@ -4,7 +4,7 @@ import json
 import pytest
 import yaml
 from conftest import ARCHS, FIXTURES, FORMATS
-from gaugeloom import check, design, facts, generate, hints, inventory, predicate, questions
+from gaugeloom import check, design, facts, generate, hints, inventory, observability, predicate, preview, questions
 
 
 def inv_for(arch, fmt="cloudformation"):
@@ -71,25 +71,25 @@ EXPECTED_ROUND1 = {
         "downtime_cost",
         "journeys",
         "oncall",
+        "dashboard_home",
         "tooling",
+        "observability_outside_iac",  # nothing found in the IaC
         "rto_rpo",
         "queue_staleness",
         "dlq_owner",
         "scheduled_jobs",
-        "budget",
-        "traffic_shape",
-    ],
+    ],  # budget now falls past the cap and uses its default
     "three-tier": [
         "downtime_cost",
         "journeys",
         "oncall",
+        "dashboard_home",
         "tooling",
         "rto_rpo",
         "scaling_headroom",
+        "integration",  # an alarm and a log group found in the IaC
         "budget",
         "traffic_shape",
-        "dependencies",
-        "deploy_cadence",
     ],
 }
 
@@ -320,3 +320,226 @@ def test_inventory_is_deterministic():
     b = inv_for("serverless-api", "terraform")
     assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
     assert copy.deepcopy(a) == b
+
+
+# ---- existing observability ----
+
+
+def _tpl(tmp_path, body: str):
+    p = tmp_path / "t.yaml"
+    p.write_text("Resources:\n" + body)
+    return inventory.build_inventory([p])
+
+
+def test_existing_observability_found_in_iac():
+    inv = inv_for("three-tier")
+    assert observability.has_existing(inv)
+    assert observability.summary(inv) == ["1 CloudWatch alarm (1 notify nobody)", "1 log group (1 keep logs forever)"]
+    fa = facts.compute(inv)
+    fa["tier2_suggestion_count"] = 1
+    ids = [q["id"] for q in questions.select(fa)["questions"]]
+    assert "integration" in ids and "observability_outside_iac" not in ids
+    assert any("existing observability in IaC" in n for n in questions.inferred(fa))
+
+
+def test_third_party_tools_detected_without_reading_secret_values(tmp_path):
+    inv = _tpl(
+        tmp_path,
+        """  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: orders
+      Layers: ["arn:aws:lambda:eu-west-1:464622532012:layer:Datadog-Python312:100"]
+      Environment: {Variables: {DD_API_KEY: s3cr3t-value, OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4317}}
+      TracingConfig: {Mode: Active}
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      ContainerDefinitions: [{Name: nr, Image: "newrelic/infrastructure:latest"}]
+  Canary:
+    Type: AWS::Synthetics::Canary
+    Properties: {Name: home}
+""",
+    )
+    assert observability.tools(inv) == ["Datadog", "New Relic", "OpenTelemetry"]
+    assert "s3cr3t" not in json.dumps(inv)
+    assert {s["type"] for s in inv["observability"]["signals"]} >= {"tool", "tracing", "canary"}
+    assert not any(u["source_type"] == "AWS::Synthetics::Canary" for u in inv["unsupported"])
+    assert next(r for r in inv["resources"] if r["kind"] == "lambda_function")["props"]["tracing"] is True
+
+
+def test_terraform_provider_resources_count_as_existing_tools():
+    plan = json.loads((FIXTURES / "three-tier" / "terraform.plan.json").read_text())
+    plan["planned_values"]["root_module"]["resources"].append(
+        {"address": "datadog_monitor.cpu", "mode": "managed", "type": "datadog_monitor", "name": "cpu", "values": {"name": "cpu"}}
+    )
+    full = inventory._empty_inventory("terraform", [])
+    inventory._read_tf_plan(plan, full)
+    assert "Datadog" in observability.tools(full)
+    assert not any(u["source_type"] == "datadog_monitor" for u in full["unsupported"])
+
+
+def test_nothing_found_asks_about_outside_tools_and_skips_their_alerts():
+    inv = inv_for("serverless-api")
+    assert not observability.has_existing(inv)
+    assert [q["id"] for q in questions.follow_ups({"observability_outside_iac": {"exists": True, "tools": ["Datadog"]}})] == [
+        "external_coverage"
+    ]
+    assert questions.follow_ups({"observability_outside_iac": {"exists": False, "tools": []}}) == []
+    ans = answers_for(
+        "serverless-api",
+        observability_outside_iac={"exists": True, "tools": ["Datadog"]},
+        external_coverage={"alerts": ["prod-orders-queue: ApproximateAgeOfOldestMessage"], "mode": "complement"},
+    )
+    d = design.design(inv, ans)
+    assert not any(a["resource"] == "prod-orders-queue" and a["metric"] == "ApproximateAgeOfOldestMessage" for a in d["alerts"])
+    assert any("already alerted outside the IaC" in s["why"] for s in d["skipped"])
+    ans["external_coverage"]["mode"] = "replace"
+    d2 = design.design(inv, ans)
+    assert any(a.get("retire_external") for a in d2["alerts"])
+    assert "Datadog" in generate.report(d2, design.load_map())
+
+
+def test_improvements_cover_quiet_alarms_and_settings():
+    d = design.design(inv_for("three-tier"), answers_for("three-tier"))
+    kinds = {(i["type"], i["target"]) for i in d["improvements"]}
+    assert ("fix_alarm", "prod-db-cpu") in kinds
+    assert ("setting", "/ecs/prod-web") in kinds
+    assert d["integration"] == "existing_iac"
+    for i in d["improvements"]:
+        assert i["why"] and set(i["change"]) == {"cloudformation", "terraform", "cdk"}
+    comp = answers_for("three-tier", compliance={"regimes": ["SOC 2"], "retention_days": 400})
+    lg = next(i for i in design.design(inv_for("three-tier"), comp)["improvements"] if i["target"] == "/ecs/prod-web")
+    assert "RetentionInDays: 400" in lg["change"]["cloudformation"]
+
+
+@pytest.mark.parametrize("fmt", ["cloudformation", "terraform", "opentofu", "cdk"])
+def test_iac_patch_references_resources_and_passes_checks(fmt, tmp_path):
+    inv = inv_for("three-tier", fmt)
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier", journeys=[{"name": "web", "entrypoint": "prod-web-alb"}]), mmap)
+    generate.write_all(d, tmp_path, mmap, inventory=inv)
+    assert (tmp_path / "iac-patch" / "changes.md").exists()
+    if fmt == "cloudformation":
+        add = yaml.safe_load((tmp_path / "iac-patch" / "cloudformation-additions.yaml").read_text())
+        assert all(k.startswith("Gaugeloom") for k in add["Resources"])
+        assert "ProdWebAlbLoadBalancer" not in add["Parameters"]  # referenced with GetAtt instead
+        assert "LoadBalancerFullName" in json.dumps(add)
+    elif fmt in ("terraform", "opentofu"):
+        tf = (tmp_path / "iac-patch" / "gaugeloom-observability.tf").read_text()
+        assert "aws_lb.web.arn_suffix" in tf and "aws_db_instance.main.identifier" in tf
+        assert 'resource "aws_cloudwatch_composite_alarm"' in tf
+    else:
+        assert not (tmp_path / "iac-patch" / "cloudformation-additions.yaml").exists()  # CDK source is not in cdk.out
+        assert "CfnInclude" in (tmp_path / "iac-patch" / "changes.md").read_text()
+    e1, _ = check.check_files(tmp_path, d)
+    assert not e1, e1
+
+
+def test_patch_check_catches_unknown_reference(tmp_path):
+    inv = inv_for("three-tier", "terraform")
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier"), mmap)
+    generate.write_all(d, tmp_path, mmap, inventory=inv)
+    tf = tmp_path / "iac-patch" / "gaugeloom-observability.tf"
+    tf.write_text(tf.read_text().replace("aws_db_instance.main.identifier", "aws_db_instance.gone.identifier"))
+    errors, _ = check.check_files(tmp_path, d)
+    assert any("aws_db_instance.gone" in e for e in errors)
+
+
+def test_separate_stack_writes_no_patch(tmp_path):
+    mmap = design.load_map()
+    d = design.design(inv_for("three-tier"), answers_for("three-tier", integration="separate_stack"), mmap)
+    generate.write_all(d, tmp_path, mmap)
+    assert not (tmp_path / "iac-patch").exists()
+
+
+@pytest.mark.parametrize("arch", ARCHS)
+def test_preview_and_catalog_always_written(arch, tmp_path):
+    mmap = design.load_map()
+    d = design.design(inv_for(arch), answers_for(arch), mmap)
+    generate.write_all(d, tmp_path, mmap)
+    page = (tmp_path / "preview" / "dashboard.html").read_text()
+    assert page.startswith("<!DOCTYPE html>") and "Sample data." in page and "http" not in page.split("<style>")[0]
+    assert "<script src" not in page  # self-contained
+    cat = (tmp_path / "metrics-and-alerts.md").read_text()
+    for dash in d["dashboards"]:
+        for m in dash["metrics"]:
+            assert f"`{m['metric']}`" in cat
+    assert preview.preview_html(d, mmap) == page  # deterministic
+
+
+def test_every_mapped_metric_has_a_description():
+    mmap = design.load_map()
+    missing = {f"{ns} {m}" for ns, m in check.mapped_metrics(mmap)} - set(mmap["about"])
+    assert not missing
+
+
+# ---- dashboard home, approval gate, edits and learning ----
+
+
+def test_dashboard_home_picks_skin_and_outputs():
+    mmap = design.load_map()
+    d = design.design(
+        inv_for("three-tier"), answers_for("three-tier", dashboard_home="grafana_ec2", tooling={"outputs": ["cloudwatch"]}), mmap
+    )
+    assert d["platform"] == "grafana_ec2" and "grafana" in d["outputs"]
+    assert 'class="gf"' in preview.preview_html(d, mmap)
+    d = design.design(inv_for("three-tier"), answers_for("three-tier"), mmap)
+    assert 'class="cw"' in preview.preview_html(d, mmap) and "CloudWatch" in preview.preview_html(d, mmap)
+
+
+def test_preview_only_writes_no_code_and_check_passes(tmp_path):
+    mmap = design.load_map()
+    d = design.design(inv_for("three-tier"), answers_for("three-tier"), mmap)
+    generate.write_all(d, tmp_path, mmap, preview_only=True)
+    assert (tmp_path / "preview" / "dashboard.html").exists()
+    assert not (tmp_path / "cloudwatch").exists() and not (tmp_path / "grafana").exists()
+    assert not check.check_files(tmp_path, d)[0]
+
+
+def test_edits_become_overrides_and_survive_the_budget():
+    from gaugeloom import learn
+
+    mmap = design.load_map()
+    inv, ans = inv_for("serverless-api"), answers_for("serverless-api")
+    d = design.design(inv, ans, mmap)
+    a = next(x for x in d["alerts"] if x["type"] == "metric" and x["severity"] != "digest")
+    ov, changed, _ = learn.apply_edits({}, {"alerts": {a["id"]: {"threshold": a["threshold"] * 2, "severity": "digest"}}}, d)
+    d2 = design.design(inv, ans, mmap, alert_budget=1, overrides=ov)
+    b = next(x for x in d2["alerts"] if x["id"] == a["id"])
+    assert b["threshold"] == a["threshold"] * 2 and b["severity"] == "digest" and changed
+    off, _, _ = learn.apply_edits({}, {"alerts": {a["id"]: {"disabled": True}}}, d)
+    assert all(x["id"] != a["id"] for x in design.design(inv, ans, mmap, overrides=off)["alerts"])
+
+
+def test_impact_flags_only_edits_that_matter():
+    from gaugeloom import learn
+
+    d = design.design(inv_for("serverless-api"), answers_for("serverless-api"), design.load_map())
+    metric = next(x for x in d["alerts"] if x["type"] == "metric")
+    _, _, quiet = learn.apply_edits({}, {"alerts": {metric["id"]: {"threshold": metric["threshold"] * 1.2}}}, d)
+    assert quiet == []  # a modest threshold change is accepted silently
+    slo = next(x for x in d["alerts"] if x["type"] == "slo_burn")
+    _, _, loud = learn.apply_edits({}, {"alerts": {slo["id"]: {"disabled": True}}}, d)
+    assert len(loud) == 1 and "users feel" in loud[0]
+    _, changed, _ = learn.apply_edits({}, {"alerts": {metric["id"]: {"threshold": metric["threshold"] * 2}}}, d, generalize=True)
+    assert any("learned" in c for c in changed)
+
+
+def test_rerun_refuses_to_overwrite_edited_files(tmp_path):
+    import json as _json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "gaugeloom" / "scripts"))
+    import run
+
+    mmap = design.load_map()
+    d = design.design(inv_for("three-tier"), answers_for("three-tier"), mmap)
+    generate.write_all(d, tmp_path, mmap)
+    assert run._edited_files(tmp_path) == []
+    f = tmp_path / "cloudwatch" / "dashboard.json"
+    f.write_text(f.read_text() + " ")
+    assert run._edited_files(tmp_path) == ["cloudwatch/dashboard.json"]
+    assert _json.loads((tmp_path / "design.json").read_text())["stage"] == "code"

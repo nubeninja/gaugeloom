@@ -10,9 +10,24 @@ All files are written under the output directory. Nothing is deployed.
 | `prometheus/yace.yaml` | YACE (v1alpha1) discovery jobs, one per namespace, with the statistics the rules and panels need. Skipped when the user already runs another exporter | Run YACE with it. It needs `tag:GetResources` and `cloudwatch:GetMetricData` |
 | `prometheus/alertmanager.yaml` | Routes for `page`, `ticket` and `digest` | Merge it into the Alertmanager config and fill the receivers |
 | `grafana/dashboard.json` | Grafana dashboard (schema 39) with a `datasource` variable, a text variable for each parameter, journey SLO rows first, then golden-signal rows for each resource | Dashboards, New, Import |
-| `observability-design.md` | The report: summary, journeys, alerts by severity, alerts left out and why, Tier 2 suggestions, IaC risks, assumptions, parameters, verification notes, deploy commands | Read it and share it for review |
+| `preview/dashboard.html` | A self-contained page laid out like the dashboards (journeys, then one section per resource), with sample data, each alert's threshold line and severity, and a table view. Written for every design | Open it in a browser to see what will be watched before deploying anything |
+| `metrics-and-alerts.md` | Every dashboard metric (what it tells you, statistic, whether it alerts) and every alert (fires when, why, first action, source). Written for every design | Share with the team; onboarding for on-call |
+| `iac-patch/changes.md` | When `integration` is `existing_iac`: what the IaC already has, the alerts to add, and each fix (alarm with no actions, threshold that differs, log retention, access logs, Container Insights, tracing) with the exact change for CloudFormation, Terraform or CDK | Approve items by number; only those are applied |
+| `iac-patch/cloudformation-additions.yaml` | CloudFormation input: Parameters, Conditions, Resources and Outputs to merge. Logical IDs start with `Gaugeloom`; generated names use `!Ref` or `!GetAtt` instead of parameters | Merge into the template after approval |
+| `iac-patch/gaugeloom-observability.tf`, `gaugeloom-dashboard.json.tftpl` | Terraform or OpenTofu input: SNS topics, alarms (metric math and composite SLO alarms included) and the dashboard, with dimensions referencing resource attributes | Copy into the module that defines the resources; run `plan` yourself |
+| `observability-design.md` | The report: existing observability and improvements, summary, journeys, alerts by severity, alerts left out and why, Tier 2 suggestions, IaC risks, assumptions, parameters, verification notes, deploy commands | Read it and share it for review |
 | `design.json` | The full design model | Traceability, diffs between runs |
 | `inventory.json`, `answers-used.yaml` | Inputs as used | Re-running and audits |
+
+## Review before code
+
+`design --preview` writes only `preview/dashboard.html`, `metrics-and-alerts.md`, `observability-design.md`
+and `design.json`. The preview is drawn as CloudWatch or Grafana from `dashboard_home`, on the same
+24-column grid as the generated dashboard. Its fields are editable; Export edits gives `edits.json`;
+`run.py learn OUT edits.json [--generalize]` writes `overrides.yaml` (per-alert edits, plus learned rules
+for every alert on the same resource type and metric). Overrides are applied on the next `design` and
+are exempt from the alert budget. design.json records a hash of each generated code file; a re-run
+refuses to overwrite a file you changed unless `--force` is passed.
 
 ## Parameters
 
@@ -63,7 +78,9 @@ with `!GetAtt Alb.LoadBalancerFullName` or `!GetAtt Tg.TargetGroupFullName`.
 
 ## Not generated (v0.1)
 
-- Output in the input's own IaC language (Terraform HCL alarms, CDK constructs)
+- CDK constructs (CDK gets `iac-patch/changes.md` with construct properties, and the separate
+  CloudFormation stack)
+- Terraform patches for resources inside child modules (they fall back to literal names or variables)
 - Datadog
 - Logs and traces
 - Per-route metrics (suggested as Tier 2 instead)

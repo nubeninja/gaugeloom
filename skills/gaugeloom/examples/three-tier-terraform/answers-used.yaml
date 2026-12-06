@@ -1,0 +1,29 @@
+downtime_cost: revenue
+journeys:
+- name: Browse and buy
+  entrypoint: prod-web-alb
+  availability_pct: 99.9
+  latency_p99_ms: 800
+oncall: 24x7
+tooling:
+  outputs:
+  - cloudwatch
+  - grafana
+  grafana_datasource: cloudwatch
+  notify:
+  - type: email
+    target: null
+rto_rpo:
+  rto_minutes: 60
+  rpo_minutes: 15
+scaling_headroom:
+  peak_multiplier: 3
+  scale_out_minutes: 5
+integration: existing_iac
+budget: small
+traffic_shape:
+  shape: steady
+  error_rate_pct: null
+  p99_ms: null
+dependencies: []
+dashboard_home: cloudwatch

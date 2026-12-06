@@ -24,7 +24,8 @@ design is in [docs/QUESTIONS.md](docs/QUESTIONS.md).
 | IaC input | CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (plan JSON) | Pulumi, Bicep, Kubernetes |
 | Cloud | AWS | Azure, GCP |
 | Metrics | Tier 1: CloudWatch default metrics. Tier 2: suggested custom metrics | Logs, traces, app metrics |
-| Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard | Output in the input's IaC; Datadog |
+| Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard; dashboard preview and metric catalog; IaC patch for CloudFormation and Terraform/OpenTofu, applied only after approval (Parth, 2026-12-06) | CDK constructs; Datadog |
+| Review loop | Preview drawn as CloudWatch or Grafana (`dashboard_home`), editable in the page; code generated only after approval; edits saved as `overrides.yaml`, optionally learned per resource type and metric (Parth, 2026-12-06) | Global cross-project preferences |
 | Interview | Dynamic questions from the inventory, plus optional app hints (OpenAPI, README); see docs/QUESTIONS.md | LLM-generated free-form follow-ups |
 
 Non-goals: no live account access, no cost estimate beyond a cost flag per custom metric, no
@@ -38,6 +39,9 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.
 - Scripts are Python 3.10+ with PyYAML as the only dependency (Parth, 2026-12-06).
+- Existing observability in the IaC (alarms, dashboards, log groups, tracing, agents, vendor
+  providers) is detected and built on, never duplicated; when none is found the interview asks
+  what runs outside the IaC (Parth, 2026-12-06).
 - Interview questions are dynamic: selected by deterministic code from inventory facts and the
   bank in skills/gaugeloom/data/question-bank.yaml, never asked when the inventory already answers them, and each
   must declare an output change. All round-1 questions go in one message (max 10) with defaults;

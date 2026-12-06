@@ -6,11 +6,13 @@
  "criticality": "high",
  "oncall": "24x7",
  "alert_budget": 15,
+ "platform": "cloudwatch",
  "outputs": [
   "cloudwatch",
   "prometheus",
   "grafana"
  ],
+ "overrides": {},
  "grafana_datasource": "prometheus",
  "notify": [
   {
@@ -26,7 +28,9 @@
    "namespace": "AWS/ApiGateway",
    "dims": {
     "ApiName": {
-     "value": "prod-orders-api"
+     "value": "prod-orders-api",
+     "owner": "aws_api_gateway_rest_api.orders",
+     "owner_kind": "apigw_rest_api"
     },
     "Stage": {
      "value": "v1"
@@ -72,7 +76,9 @@
    "namespace": "AWS/ApiGateway",
    "dims": {
     "ApiName": {
-     "value": "prod-orders-api"
+     "value": "prod-orders-api",
+     "owner": "aws_api_gateway_rest_api.orders",
+     "owner_kind": "apigw_rest_api"
     },
     "Stage": {
      "value": "v1"
@@ -128,7 +134,9 @@
    "stat": "p99",
    "dims": {
     "ApiName": {
-     "value": "prod-orders-api"
+     "value": "prod-orders-api",
+     "owner": "aws_api_gateway_rest_api.orders",
+     "owner_kind": "apigw_rest_api"
     },
     "Stage": {
      "value": "v1"
@@ -155,6 +163,8 @@
    "id": "prod-orders-queue-oldest-message-age",
    "title": "prod-orders-queue: oldest message too old",
    "resource": "prod-orders-queue",
+   "resource_id": "aws_sqs_queue.orders",
+   "retire_external": null,
    "kind": "sqs_queue",
    "type": "metric",
    "namespace": "AWS/SQS",
@@ -163,7 +173,9 @@
    "denominator": null,
    "dims": {
     "QueueName": {
-     "value": "prod-orders-queue"
+     "value": "prod-orders-queue",
+     "owner": "aws_sqs_queue.orders",
+     "owner_kind": "sqs_queue"
     }
    },
    "period": 60,
@@ -187,6 +199,8 @@
    "id": "prod-fulfil-order-duration-near-timeout",
    "title": "prod-fulfil-order: duration close to the timeout",
    "resource": "prod-fulfil-order",
+   "resource_id": "aws_lambda_function.fulfil_order",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "metric",
    "namespace": "AWS/Lambda",
@@ -195,7 +209,9 @@
    "denominator": null,
    "dims": {
     "FunctionName": {
-     "value": "prod-fulfil-order"
+     "value": "prod-fulfil-order",
+     "owner": "aws_lambda_function.fulfil_order",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -219,6 +235,8 @@
    "id": "prod-fulfil-order-error-rate",
    "title": "prod-fulfil-order: error rate above threshold",
    "resource": "prod-fulfil-order",
+   "resource_id": "aws_lambda_function.fulfil_order",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "ratio",
    "namespace": "AWS/Lambda",
@@ -230,7 +248,9 @@
    },
    "dims": {
     "FunctionName": {
-     "value": "prod-fulfil-order"
+     "value": "prod-fulfil-order",
+     "owner": "aws_lambda_function.fulfil_order",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -254,6 +274,8 @@
    "id": "prod-fulfil-order-throttles",
    "title": "prod-fulfil-order: invocations throttled",
    "resource": "prod-fulfil-order",
+   "resource_id": "aws_lambda_function.fulfil_order",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "metric",
    "namespace": "AWS/Lambda",
@@ -262,7 +284,9 @@
    "denominator": null,
    "dims": {
     "FunctionName": {
-     "value": "prod-fulfil-order"
+     "value": "prod-fulfil-order",
+     "owner": "aws_lambda_function.fulfil_order",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -286,6 +310,8 @@
    "id": "prod-nightly-report-async-events-dropped",
    "title": "prod-nightly-report: asynchronous events dropped",
    "resource": "prod-nightly-report",
+   "resource_id": "aws_lambda_function.nightly_report",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "metric",
    "namespace": "AWS/Lambda",
@@ -294,7 +320,9 @@
    "denominator": null,
    "dims": {
     "FunctionName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_lambda_function.nightly_report",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 300,
@@ -318,6 +346,8 @@
    "id": "prod-nightly-report-duration-near-timeout",
    "title": "prod-nightly-report: duration close to the timeout",
    "resource": "prod-nightly-report",
+   "resource_id": "aws_lambda_function.nightly_report",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "metric",
    "namespace": "AWS/Lambda",
@@ -326,7 +356,9 @@
    "denominator": null,
    "dims": {
     "FunctionName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_lambda_function.nightly_report",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -350,6 +382,8 @@
    "id": "prod-nightly-report-error-rate",
    "title": "prod-nightly-report: error rate above threshold",
    "resource": "prod-nightly-report",
+   "resource_id": "aws_lambda_function.nightly_report",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "ratio",
    "namespace": "AWS/Lambda",
@@ -361,7 +395,9 @@
    },
    "dims": {
     "FunctionName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_lambda_function.nightly_report",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -385,6 +421,8 @@
    "id": "prod-nightly-report-missed-run",
    "title": "prod-nightly-report: scheduled run missed",
    "resource": "prod-nightly-report",
+   "resource_id": "aws_cloudwatch_event_rule.nightly",
+   "retire_external": null,
    "kind": "event_rule",
    "type": "metric",
    "namespace": "AWS/Events",
@@ -393,7 +431,9 @@
    "denominator": null,
    "dims": {
     "RuleName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_cloudwatch_event_rule.nightly",
+     "owner_kind": "event_rule"
     }
    },
    "period": 86400,
@@ -417,6 +457,8 @@
    "id": "prod-nightly-report-throttles",
    "title": "prod-nightly-report: invocations throttled",
    "resource": "prod-nightly-report",
+   "resource_id": "aws_lambda_function.nightly_report",
+   "retire_external": null,
    "kind": "lambda_function",
    "type": "metric",
    "namespace": "AWS/Lambda",
@@ -425,7 +467,9 @@
    "denominator": null,
    "dims": {
     "FunctionName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_lambda_function.nightly_report",
+     "owner_kind": "lambda_function"
     }
    },
    "period": 60,
@@ -449,6 +493,8 @@
    "id": "prod-orders-read-throttles",
    "title": "prod-orders: read throttling",
    "resource": "prod-orders",
+   "resource_id": "aws_dynamodb_table.orders",
+   "retire_external": null,
    "kind": "dynamodb_table",
    "type": "metric",
    "namespace": "AWS/DynamoDB",
@@ -457,7 +503,9 @@
    "denominator": null,
    "dims": {
     "TableName": {
-     "value": "prod-orders"
+     "value": "prod-orders",
+     "owner": "aws_dynamodb_table.orders",
+     "owner_kind": "dynamodb_table"
     }
    },
    "period": 60,
@@ -481,6 +529,8 @@
    "id": "prod-orders-write-throttles",
    "title": "prod-orders: write throttling",
    "resource": "prod-orders",
+   "resource_id": "aws_dynamodb_table.orders",
+   "retire_external": null,
    "kind": "dynamodb_table",
    "type": "metric",
    "namespace": "AWS/DynamoDB",
@@ -489,7 +539,9 @@
    "denominator": null,
    "dims": {
     "TableName": {
-     "value": "prod-orders"
+     "value": "prod-orders",
+     "owner": "aws_dynamodb_table.orders",
+     "owner_kind": "dynamodb_table"
     }
    },
    "period": 60,
@@ -518,7 +570,9 @@
    "namespace": "AWS/ApiGateway",
    "dims": {
     "ApiName": {
-     "value": "prod-orders-api"
+     "value": "prod-orders-api",
+     "owner": "aws_api_gateway_rest_api.orders",
+     "owner_kind": "apigw_rest_api"
     },
     "Stage": {
      "value": "v1"
@@ -567,6 +621,8 @@
    "id": "prod-orders-dlq-dlq-depth",
    "title": "prod-orders-dlq: messages in the dead-letter queue",
    "resource": "prod-orders-dlq",
+   "resource_id": "aws_sqs_queue.orders_dlq",
+   "retire_external": null,
    "kind": "sqs_queue",
    "type": "metric",
    "namespace": "AWS/SQS",
@@ -575,7 +631,9 @@
    "denominator": null,
    "dims": {
     "QueueName": {
-     "value": "prod-orders-dlq"
+     "value": "prod-orders-dlq",
+     "owner": "aws_sqs_queue.orders_dlq",
+     "owner_kind": "sqs_queue"
     }
    },
    "period": 300,
@@ -661,7 +719,9 @@
    "namespace": "AWS/ApiGateway",
    "dims": {
     "ApiName": {
-     "value": "prod-orders-api"
+     "value": "prod-orders-api",
+     "owner": "aws_api_gateway_rest_api.orders",
+     "owner_kind": "apigw_rest_api"
     },
     "Stage": {
      "value": "v1"
@@ -703,7 +763,9 @@
    "namespace": "AWS/DynamoDB",
    "dims": {
     "TableName": {
-     "value": "prod-orders"
+     "value": "prod-orders",
+     "owner": "aws_dynamodb_table.orders",
+     "owner_kind": "dynamodb_table"
     }
    },
    "metrics": [
@@ -748,7 +810,9 @@
    "namespace": "AWS/Events",
    "dims": {
     "RuleName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_cloudwatch_event_rule.nightly",
+     "owner_kind": "event_rule"
     }
    },
    "metrics": [
@@ -770,7 +834,9 @@
    "namespace": "AWS/Lambda",
    "dims": {
     "FunctionName": {
-     "value": "prod-create-order"
+     "value": "prod-create-order",
+     "owner": "aws_lambda_function.create_order",
+     "owner_kind": "lambda_function"
     }
    },
    "metrics": [
@@ -808,7 +874,9 @@
    "namespace": "AWS/Lambda",
    "dims": {
     "FunctionName": {
-     "value": "prod-fulfil-order"
+     "value": "prod-fulfil-order",
+     "owner": "aws_lambda_function.fulfil_order",
+     "owner_kind": "lambda_function"
     }
    },
    "metrics": [
@@ -846,7 +914,9 @@
    "namespace": "AWS/Lambda",
    "dims": {
     "FunctionName": {
-     "value": "prod-get-order"
+     "value": "prod-get-order",
+     "owner": "aws_lambda_function.get_order",
+     "owner_kind": "lambda_function"
     }
    },
    "metrics": [
@@ -884,7 +954,9 @@
    "namespace": "AWS/Lambda",
    "dims": {
     "FunctionName": {
-     "value": "prod-nightly-report"
+     "value": "prod-nightly-report",
+     "owner": "aws_lambda_function.nightly_report",
+     "owner_kind": "lambda_function"
     }
    },
    "metrics": [
@@ -928,7 +1000,9 @@
    "namespace": "AWS/SNS",
    "dims": {
     "TopicName": {
-     "value": "prod-alerts"
+     "value": "prod-alerts",
+     "owner": "aws_sns_topic.alerts",
+     "owner_kind": "sns_topic"
     }
    },
    "metrics": [
@@ -945,7 +1019,9 @@
    "namespace": "AWS/SQS",
    "dims": {
     "QueueName": {
-     "value": "prod-orders-dlq"
+     "value": "prod-orders-dlq",
+     "owner": "aws_sqs_queue.orders_dlq",
+     "owner_kind": "sqs_queue"
     }
    },
    "metrics": [
@@ -978,7 +1054,9 @@
    "namespace": "AWS/SQS",
    "dims": {
     "QueueName": {
-     "value": "prod-orders-queue"
+     "value": "prod-orders-queue",
+     "owner": "aws_sqs_queue.orders",
+     "owner_kind": "sqs_queue"
     }
    },
    "metrics": [
@@ -1055,7 +1133,8 @@
   "dead-letter queues: configured",
   "regions: 1",
   "environments: prod",
-  "entry points: prod-orders-api"
+  "entry points: prod-orders-api",
+  "existing observability in IaC: none found (alarms, dashboards, agents, tracing)"
  ],
  "answers": {
   "downtime_cost": "revenue",
@@ -1114,6 +1193,73 @@
   "last_incident": {
    "incident": "fulfilment stalled for 40 minutes after a bad deploy",
    "noisiest_alert": null
+  },
+  "observability_outside_iac": {
+   "exists": false,
+   "tools": []
+  },
+  "dashboard_home": "cloudwatch"
+ },
+ "iac_format": "terraform",
+ "integration": "separate_stack",
+ "existing": {
+  "found": false,
+  "summary": [],
+  "tools": [],
+  "outside_iac": [],
+  "external_mode": "complement"
+ },
+ "improvements": [
+  {
+   "id": "prod-orders-api-v1-access-logs",
+   "type": "setting",
+   "priority": "recommended",
+   "target": "prod-orders-api stage v1",
+   "where": "aws_api_gateway_stage.v1",
+   "title": "prod-orders-api: no access logs on a journey's entry point",
+   "why": "When the 5xx SLO alert fires, access logs show which requests failed and from where. Needs a log group (with retention).",
+   "change": {
+    "cloudformation": "# in aws_api_gateway_stage.v1.Properties\nAccessLogSetting:\n  DestinationArn: !GetAtt <AccessLogGroup>.Arn\n  Format: '{\"requestId\": \"$context.requestId\", \"ip\": \"$context.identity.sourceIp\", \"requestTime\": \"$context.requestTime\", \"httpMethod\": \"$context.httpMethod\", \"status\": \"$context.status\", \"responseLength\": \"$context.responseLength\"}'",
+    "terraform": "# in aws_api_gateway_stage.v1\naccess_log_settings {\n  destination_arn = aws_cloudwatch_log_group.<access_logs>.arn\n  format          = jsonencode({\"requestId\" = \"$context.requestId\", \"ip\" = \"$context.identity.sourceIp\", \"requestTime\" = \"$context.requestTime\", \"httpMethod\" = \"$context.httpMethod\", \"status\" = \"$context.status\", \"responseLength\" = \"$context.responseLength\"})\n}",
+    "cdk": "accessLogDestination: new apigw.LogGroupLogDestination(logGroup), accessLogFormat: apigw.AccessLogFormat.jsonWithStandardFields()"
+   }
+  },
+  {
+   "id": "prod-create-order-tracing",
+   "type": "setting",
+   "priority": "optional",
+   "target": "prod-create-order",
+   "where": "aws_lambda_function.create_order",
+   "title": "prod-create-order: no X-Ray tracing",
+   "why": "A trace shows which downstream call made a slow or failed request slow or failed. The role needs xray:PutTraceSegments (AWSXRayDaemonWriteAccess).",
+   "change": {
+    "cloudformation": "# in aws_lambda_function.create_order.Properties\nTracingConfig:\n  Mode: Active",
+    "terraform": "# in aws_lambda_function.create_order\ntracing_config {\n  mode = \"Active\"\n}",
+    "cdk": "tracing: lambda.Tracing.ACTIVE"
+   }
+  },
+  {
+   "id": "prod-get-order-tracing",
+   "type": "setting",
+   "priority": "optional",
+   "target": "prod-get-order",
+   "where": "aws_lambda_function.get_order",
+   "title": "prod-get-order: no X-Ray tracing",
+   "why": "A trace shows which downstream call made a slow or failed request slow or failed. The role needs xray:PutTraceSegments (AWSXRayDaemonWriteAccess).",
+   "change": {
+    "cloudformation": "# in aws_lambda_function.get_order.Properties\nTracingConfig:\n  Mode: Active",
+    "terraform": "# in aws_lambda_function.get_order\ntracing_config {\n  mode = \"Active\"\n}",
+    "cdk": "tracing: lambda.Tracing.ACTIVE"
+   }
   }
+ ],
+ "stage": "code",
+ "file_hashes": {
+  "cloudwatch/alarms.yaml": "61a617a5eaa19bcf234fe6062b86803b35e505081eaa02e53dfa86ad67d6f6af",
+  "cloudwatch/dashboard.json": "71e1434e00dfd9856c6ca473e493515e5650cc1988180305ad374d0e1ca2c8f1",
+  "prometheus/rules.yaml": "0de664ffed1cfa65defd32ba9de9cccf486a4817affe21bb87e7ebf9240b168f",
+  "prometheus/yace.yaml": "00364b56bbc284ef819f22276e59ba23a6db7a182ed899378183baebd8380e22",
+  "prometheus/alertmanager.yaml": "d04abf3e3e49f1ad09364d9ab35e7c5a50b807615f181d8b12395f3dfe885c42",
+  "grafana/dashboard.json": "329172a74f0c7413a9abc8f32335d2b73fd8139155a6c5597eb50b577b2489df"
  }
 }

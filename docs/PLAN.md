@@ -42,22 +42,16 @@ until accepted; low-signal resources (EKS) get a short Tier 2 list and an honest
 alert names a responder action; alert budget about 15 per stack; journeys and SLOs on the top
 row. YACE metric names follow `aws_<service>_<metric>_<statistic>`; confirm in generator tests.
 
-## The 10 discovery questions
+## Dynamic discovery questions
 
-Answers 1, 4 and 5 decide page versus ticket, 2 sets thresholds, 6 picks the output format.
+The interview is built from the inventory, not fixed. Core questions (business impact, user
+journeys, on-call, tooling) are always asked; resource and application questions appear only when
+the stack contains something that makes them relevant; follow-ups appear only when an answer
+unlocks them. Round 1 has at most 10 questions, each with a default and a reason. Selection is
+deterministic code over inventory facts, so the same inputs give the same questions.
 
-| # | Question | What it changes |
-|---|---|---|
-| 1 | What does downtime cost: revenue, regulated, or internal? | Criticality tier: threshold strictness, which alerts page, number of Tier 2 suggestions |
-| 2 | Which 2 or 3 user journeys matter most, and their availability and latency targets? | Top dashboard row; SLO alerts; threshold values |
-| 3 | Traffic shape: steady, spiky, or batch? | Static vs ratio thresholds, evaluation windows, scheduled-job panels |
-| 4 | Who gets paged, and when: 24/7, office hours, nobody? | Page vs ticket routing, severities |
-| 5 | Where do alerts go: Slack, PagerDuty, email? | SNS alarm actions and Alertmanager receivers |
-| 6 | What do you already run: CloudWatch only, Prometheus, Grafana? | Which outputs, which Grafana data source |
-| 7 | Which environments alert, and which only get dashboards? | Alarms for prod only; dashboards elsewhere |
-| 8 | Audit or retention needs (DORA, SOC 2)? | Retention, evidence-grade dashboards, extra panels |
-| 9 | Last incident, and noisiest alert? | Targeted alert for the known failure; widen or drop the noisy one |
-| 10 | Monthly budget for custom metrics and logs? | Number of Tier 2 suggestions, alert budget |
+Design, layers, rules and sources: [QUESTIONS.md](QUESTIONS.md). Starter bank:
+[data/question-bank.yaml](../data/question-bank.yaml).
 
 ## Outputs
 
@@ -65,7 +59,7 @@ Answers 1, 4 and 5 decide page versus ticket, 2 sets thresholds, 6 picks the out
 |---|---|---|---|
 | CloudWatch | `cloudwatch/dashboard.json`, `cloudwatch/alarms.yaml` | AWS namespaces + custom namespace for accepted Tier 2 | JSON schema; metric names vs Tier 1 map |
 | Prometheus | `prometheus/rules.yaml`, `prometheus/yace.yaml` | YACE or cloudwatch_exporter | `promtool check rules` |
-| Grafana | `grafana/dashboard.json` (one data source, by answer 6) | CloudWatch or Prometheus | JSON loads; every panel's metric exists in the source |
+| Grafana | `grafana/dashboard.json` (one data source, chosen from the tooling answer) | CloudWatch or Prometheus | JSON loads; every panel's metric exists in the source |
 | Design report | `observability-design.md` | Interview answers | Every alert has a reason and an action |
 
 The YACE config must include the custom namespace for accepted Tier 2 metrics; confirm the pinned
@@ -80,13 +74,14 @@ YACE version supports it.
 | Tier 1 coverage | Supported resources with at least one Tier 1 metric | 95%+ |
 | Alert budget | No stack over budget (default 15) | 100% |
 | Alert quality | Every alert has reason + action | 100% |
+| Question quality | No question the inventory already answers; round 1 at most 10; every question has a declared output change; question set snapshot-tested per fixture; changing an answer changes the output as declared | 100% |
 | Baseline | Same stack and answers to Claude without the skill; blind score on coverage, noise, correctness | Skill ahead on 2 of 3 |
 
 Reference architectures (x4 formats = 12 fixtures): serverless API (API Gateway, Lambda,
 DynamoDB, SQS); three-tier (ALB, ECS or EC2, RDS); ClinicHub (Parth's serverless clinic app).
 
 Done when: end to end on all 12 fixtures; eval table in README; before/after Grafana view in
-README; demo GIF (interview, then dashboard); `v0.1` tag.
+README; demo GIF (dynamic interview, then dashboard); `v0.1` tag.
 
 ## Risks
 
@@ -97,7 +92,7 @@ README; demo GIF (interview, then dashboard); `v0.1` tag.
 | Scope creep | AWS only, four formats through two readers |
 | Messy real IaC (modules, count, for_each, CDK tokens) | Read plan JSON and synthesized templates; flag unresolved values |
 | Wrong metric names | Verify against AWS docs; offline checks on all outputs |
-| Custom metric cost | Cost flag on each, off by default, tied to answer 10 |
+| Custom metric cost | Cost flag on each, off by default, tied to the budget answer |
 | Exporter naming drift | Generator tests pinned to one YACE version |
 
 Prior art to check: awesome-prometheus-alerts, Sloth and OpenSLO, CloudWatch automatic
@@ -111,7 +106,7 @@ dashboards, Grafana and Datadog AI assistants, the platform-skills observability
 - [ ] 4. CloudFormation reader and the `cdk synth` path, same fixture
 - [ ] 5. Parity test: four formats, one inventory
 - [ ] 6. Metric map for the 8 resource types above
-- [ ] 7. The 10 questions as `questions.yaml`, and the designer logic
+- [ ] 7. Fact extraction, question selector over `data/question-bank.yaml`, and the designer logic
 - [ ] 8. CloudWatch generator, then Prometheus with YACE, then Grafana
 - [ ] 9. Eval harness and baseline comparison
 - [ ] 10. README, demo GIF, `v0.1` tag

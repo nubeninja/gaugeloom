@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-gaugeloom is a Claude skill that reads AWS infrastructure as code, asks 10 discovery questions,
-and designs dashboards, alerts and metric choices. Metric tiers, the questions, outputs, eval,
-risks and the task list are in [docs/PLAN.md](docs/PLAN.md).
+gaugeloom is a Claude skill that reads AWS infrastructure as code, asks questions that depend on
+the infrastructure and application, and designs dashboards, alerts and metric choices. Metric
+tiers, outputs, eval, risks and the task list are in [docs/PLAN.md](docs/PLAN.md); the question
+design is in [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
 ## Rules from Parth
 
@@ -24,7 +25,7 @@ risks and the task list are in [docs/PLAN.md](docs/PLAN.md).
 | Cloud | AWS | Azure, GCP |
 | Metrics | Tier 1: CloudWatch default metrics. Tier 2: suggested custom metrics | Logs, traces, app metrics |
 | Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard | Output in the input's IaC; Datadog |
-| Interview | 10 fixed questions | Adaptive follow-ups |
+| Interview | Dynamic questions selected from the inventory (see docs/QUESTIONS.md) | LLM-generated free-form follow-ups |
 
 Non-goals: no live account access, no cost estimate beyond a cost flag per custom metric, no
 automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
@@ -36,8 +37,10 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 - The inventory is the contract: one architecture in all four formats must give an identical
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.
-- Interview: all 10 questions in one message with a default beside each; answers saved as YAML
-  next to the output so reruns are comparable.
+- Interview questions are dynamic: selected by deterministic code from inventory facts and the
+  bank in data/question-bank.yaml, never asked when the inventory already answers them, and each
+  must declare an output change. All round-1 questions go in one message (max 10) with defaults;
+  answers are saved as YAML next to the output. Details in docs/QUESTIONS.md.
 
 ## Distribution
 

@@ -1,0 +1,196 @@
+# Starter question bank for gaugeloom. Draft: review every entry before it is used.
+#
+# Fields
+#   id          stable identifier
+#   layer       core | resource | application | governance | follow_up
+#   applies_when  rule over inventory facts (small safe evaluator, never eval). Empty = always.
+#   ask         question text; {resource} is replaced by the resource name
+#   default     computed from facts where possible; used if unanswered, recorded as assumption
+#   changes     what in the output this answer changes (no effect, no question)
+#   why         one line shown to the user
+#   follow_ups  question ids unlocked by specific answers
+#
+# Facts are computed from the inventory: has_db, multi_az, has_queue, queue_has_dlq,
+# has_async_lambda, has_scheduled_jobs, has_autoscaling, has_public_entrypoint, regions_count,
+# envs_detected, entrypoints, tier2_suggestion_count.
+
+questions:
+  # ---- core: IaC can never know these ----
+  - id: downtime_cost
+    layer: core
+    applies_when: ""
+    ask: "What does downtime cost: revenue, regulated, or internal only?"
+    default: "internal only"
+    changes: "Criticality tier: threshold strictness, which alerts page, how many Tier 2 suggestions"
+    why: "Sets how strict and how loud the alerts should be."
+    follow_ups:
+      - {when: "revenue", ask_id: peak_hours}
+      - {when: "regulated", ask_id: compliance}
+
+  - id: journeys
+    layer: core
+    applies_when: ""
+    ask: "Which 2 or 3 user journeys matter most, and what availability and latency targets do they have?"
+    default: "derived from entrypoints, e.g. 'POST /orders via api-gateway orders-api', 99.9% / p99 under 1s"
+    changes: "Top dashboard row; SLO-based alerts; threshold values"
+    why: "Alerts on user symptoms beat alerts on causes."
+
+  - id: oncall
+    layer: core
+    applies_when: ""
+    ask: "Who gets paged and when: 24/7, office hours, or nobody?"
+    default: "office hours"
+    changes: "Page versus ticket routing and severities"
+    why: "Every page must be urgent and actionable; the rest become tickets."
+    follow_ups:
+      - {when: "nobody", ask_id: digest_only}
+
+  - id: tooling
+    layer: core
+    applies_when: ""
+    ask: "What do you already run for alerts and dashboards (CloudWatch only, Prometheus, Grafana) and where should alerts go (Slack, PagerDuty, email)?"
+    default: "CloudWatch only, email via SNS"
+    changes: "Which outputs are generated, Grafana data source, SNS targets and Alertmanager receivers"
+    why: "Decides which generators run."
+    follow_ups:
+      - {when: "Prometheus", ask_id: existing_prometheus}
+
+  # ---- resource-driven: asked only when the resource exists ----
+  - id: rto_rpo
+    layer: resource
+    applies_when: "has_db"
+    ask: "For {resource}: how long can it be down (RTO) and how much data can you lose (RPO)?"
+    default: "RTO 1 hour, RPO 15 minutes"
+    changes: "Alarm evaluation periods; storage, replica lag and connection thresholds"
+    why: "Detection time must fit inside your recovery time."
+
+  - id: queue_staleness
+    layer: resource
+    applies_when: "has_queue"
+    ask: "For {resource}: how old can the oldest message get before a user or a downstream job notices?"
+    default: "5 minutes"
+    changes: "ApproximateAgeOfOldestMessage threshold and severity"
+    why: "A deep queue is fine; a stale one is not."
+
+  - id: dlq_owner
+    layer: resource
+    applies_when: "has_queue and queue_has_dlq"
+    ask: "For the dead-letter queue of {resource}: does one message warrant a page, a ticket, or a daily digest?"
+    default: "ticket"
+    changes: "DLQ depth alarm severity and routing"
+    why: "Dead letters are only useful if someone owns them."
+
+  - id: async_failures
+    layer: resource
+    applies_when: "has_async_lambda"
+    ask: "For {resource}: are retries safe (idempotent), and what failure rate per hour is acceptable?"
+    default: "retries safe, 1% failure rate"
+    changes: "Errors and async-failure alarm thresholds; whether a business-outcome Tier 2 metric is suggested"
+    why: "A successful invocation is not a successful job."
+
+  - id: scheduled_jobs
+    layer: resource
+    applies_when: "has_scheduled_jobs"
+    ask: "For scheduled job {resource}: when should it finish, and what breaks if it is skipped or late?"
+    default: "finishes within 1 hour; a missed run is a ticket"
+    changes: "Missed-run and duration alarms; scheduled-job panels"
+    why: "Batch work needs absence alerts, not rate alerts."
+
+  - id: scaling_headroom
+    layer: resource
+    applies_when: "has_autoscaling"
+    ask: "For {resource}: what is peak load versus normal, and how fast can it scale before users feel it?"
+    default: "peak 3x normal; scale-out within 5 minutes"
+    changes: "Saturation thresholds and evaluation windows"
+    why: "Saturation alerts should fire before scaling runs out, not at a fixed 80%."
+
+  - id: multi_region
+    layer: resource
+    applies_when: "regions_count > 1"
+    ask: "Which region serves users in normal operation, and do you alert per region or on the aggregate?"
+    default: "per region"
+    changes: "Dashboard grouping and alarm scope"
+    why: "Failover design decides what a healthy region looks like."
+
+  # ---- application-driven: what IaC does not show ----
+  - id: traffic_shape
+    layer: application
+    applies_when: "has_public_entrypoint or has_queue"
+    ask: "Is traffic steady, spiky, or batch-like, and do you know the normal error rate and p99 latency today?"
+    default: "steady; baselines unknown (thresholds start static and are flagged for review)"
+    changes: "Static versus ratio or anomaly thresholds; evaluation windows"
+    why: "Many thresholds depend on your normal baseline."
+
+  - id: dependencies
+    layer: application
+    applies_when: "has_public_entrypoint"
+    ask: "Which external dependencies can fail (payment provider, identity provider, third-party API)?"
+    default: "none"
+    changes: "Tier 2 dependency error and latency suggestions; dependency panel on the top row"
+    why: "Your SLO depends on things your IaC does not contain."
+
+  - id: deploy_cadence
+    layer: application
+    applies_when: "has_compute"
+    ask: "How often do you deploy, and do you want deploy markers on the dashboards?"
+    default: "weekly; yes"
+    changes: "Deploy annotations and post-deploy comparison panels"
+    why: "Most incidents follow a change."
+
+  - id: last_incident
+    layer: application
+    applies_when: ""
+    ask: "What was your last incident, and which alert is the noisiest today? (optional)"
+    default: "skip"
+    changes: "A targeted alert for the known failure; wider windows or removal for the noisy one"
+    why: "Past incidents are the best predictor of the next one."
+
+  # ---- governance: conditional ----
+  - id: environments
+    layer: governance
+    applies_when: "envs_detected > 1"
+    ask: "Which of {envs_detected} environments should alert, and which only get dashboards?"
+    default: "production alerts; others dashboards only"
+    changes: "Alarm generation per environment"
+    why: "Non-production alerts are the quickest road to alert fatigue."
+
+  - id: budget
+    layer: governance
+    applies_when: "tier2_suggestion_count > 0"
+    ask: "What monthly budget is there for custom metrics and logs?"
+    default: "small; suggest only the highest-value Tier 2 metrics"
+    changes: "How many Tier 2 metrics are suggested; the alert budget"
+    why: "Custom metrics cost money; you decide how many are worth it."
+
+  # ---- follow-ups: only asked when unlocked by an answer ----
+  - id: peak_hours
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "When are your revenue-critical hours?"
+    default: "business hours, local time"
+    changes: "Tighter thresholds and paging during those hours"
+    why: "Downtime costs more at peak."
+
+  - id: compliance
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "Which audit or retention rules apply (DORA, SOC 2, other), and for how long?"
+    default: "none"
+    changes: "Retention settings; dashboards usable as evidence; extra availability and security panels"
+    why: "Some regimes need evidence, not only alerts."
+
+  - id: digest_only
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "With no one on call, which alerts become tickets and which become a daily digest?"
+    default: "errors become tickets; the rest a digest"
+    changes: "Alarm routing and severities"
+    why: "Alerts nobody sees train people to ignore them."
+
+  - id: existing_prometheus
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "Which Alertmanager receivers and CloudWatch exporter do you already run?"
+    default: "none; generate YACE config"
+    changes: "Whether a YACE config is generated and which receivers the rules reference"
+    why: "Avoids a second exporter next to yours."

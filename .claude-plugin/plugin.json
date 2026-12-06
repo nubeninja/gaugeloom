@@ -1,7 +1,7 @@
 {
   "name": "gaugeloom",
   "version": "0.0.1",
-  "description": "Reads AWS infrastructure as code, asks 10 discovery questions, and designs CloudWatch, Prometheus and Grafana dashboards and alerts.",
+  "description": "Reads AWS infrastructure as code, asks dynamic discovery questions, and designs CloudWatch, Prometheus and Grafana dashboards and alerts.",
   "author": { "name": "Parth Mewada" },
   "repository": "https://github.com/pmewada-nubeninja/gaugeloom",
   "license": "Apache-2.0",

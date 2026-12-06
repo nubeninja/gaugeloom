@@ -9,8 +9,9 @@ This skill is not functional yet. The workflow it will follow is:
 
 1. Build an inventory from the IaC: a synthesized CloudFormation template (CloudFormation, CDK)
    or Terraform/OpenTofu plan JSON (`terraform show -json`, `tofu show -json`).
-2. Ask the 10 discovery questions from `data/questions.yaml` in one message, each with a
-   suggested default, and save the answers as YAML next to the output.
+2. Derive facts from the inventory, select questions from `data/question-bank.yaml` (core,
+   resource, application, governance), skip anything the inventory answers, ask at most 10 in
+   one message with a default and a reason each, and save the answers as YAML.
 3. Design from the inventory, the metric map and the answers: Tier 1 CloudWatch default metrics
    first, Tier 2 custom metrics only as suggestions the user must accept, about 15 alerts per stack.
 4. Generate CloudWatch, Prometheus (with YACE) and Grafana outputs plus

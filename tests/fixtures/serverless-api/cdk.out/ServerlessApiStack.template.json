@@ -1,0 +1,423 @@
+{
+ "Resources": {
+  "OrdersTableFA64B230": {
+   "Type": "AWS::DynamoDB::Table",
+   "Properties": {
+    "TableName": "prod-orders",
+    "BillingMode": "PAY_PER_REQUEST",
+    "AttributeDefinitions": [
+     {
+      "AttributeName": "pk",
+      "AttributeType": "S"
+     }
+    ],
+    "KeySchema": [
+     {
+      "AttributeName": "pk",
+      "KeyType": "HASH"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrdersTable/Resource"
+   }
+  },
+  "OrdersDlqAD473AFF": {
+   "Type": "AWS::SQS::Queue",
+   "Properties": {
+    "QueueName": "prod-orders-dlq",
+    "MessageRetentionPeriod": 1209600,
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrdersDlq/Resource"
+   }
+  },
+  "OrdersQueueCFD2DE42": {
+   "Type": "AWS::SQS::Queue",
+   "Properties": {
+    "QueueName": "prod-orders-queue",
+    "VisibilityTimeout": 180,
+    "RedrivePolicy": {
+     "deadLetterTargetArn": {
+      "Fn::GetAtt": [
+       "OrdersDlqAD473AFF",
+       "Arn"
+      ]
+     },
+     "maxReceiveCount": 5
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrdersQueue/Resource"
+   }
+  },
+  "LambdaRoleE9A7BE64": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {}
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/LambdaRole/Resource"
+   }
+  },
+  "CreateOrderFnD2152ABA": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": "prod-create-order",
+    "Runtime": "python3.12",
+    "Handler": "app.handler",
+    "Role": {
+     "Fn::GetAtt": [
+      "LambdaRoleE9A7BE64",
+      "Arn"
+     ]
+    },
+    "Timeout": 10,
+    "MemorySize": 256,
+    "Code": {
+     "ZipFile": "def handler(e, c): pass"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/CreateOrderFn/Resource"
+   }
+  },
+  "GetOrderFnBE4924B1": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": "prod-get-order",
+    "Runtime": "python3.12",
+    "Handler": "app.handler",
+    "Role": {
+     "Fn::GetAtt": [
+      "LambdaRoleE9A7BE64",
+      "Arn"
+     ]
+    },
+    "Timeout": 5,
+    "MemorySize": 128,
+    "Code": {
+     "ZipFile": "def handler(e, c): pass"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/GetOrderFn/Resource"
+   }
+  },
+  "FulfilOrderFnD6C1611D": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": "prod-fulfil-order",
+    "Runtime": "python3.12",
+    "Handler": "app.handler",
+    "Role": {
+     "Fn::GetAtt": [
+      "LambdaRoleE9A7BE64",
+      "Arn"
+     ]
+    },
+    "Timeout": 30,
+    "MemorySize": 512,
+    "ReservedConcurrentExecutions": 20,
+    "Code": {
+     "ZipFile": "def handler(e, c): pass"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/FulfilOrderFn/Resource"
+   }
+  },
+  "NightlyReportFn8CA6BF8F": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": "prod-nightly-report",
+    "Runtime": "python3.12",
+    "Handler": "app.handler",
+    "Role": {
+     "Fn::GetAtt": [
+      "LambdaRoleE9A7BE64",
+      "Arn"
+     ]
+    },
+    "Timeout": 300,
+    "MemorySize": 1024,
+    "Code": {
+     "ZipFile": "def handler(e, c): pass"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/NightlyReportFn/Resource"
+   }
+  },
+  "FulfilMapping44F43436": {
+   "Type": "AWS::Lambda::EventSourceMapping",
+   "Properties": {
+    "EventSourceArn": {
+     "Fn::GetAtt": [
+      "OrdersQueueCFD2DE42",
+      "Arn"
+     ]
+    },
+    "FunctionName": {
+     "Ref": "FulfilOrderFnD6C1611D"
+    },
+    "BatchSize": 10
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/FulfilMapping/Resource"
+   }
+  },
+  "NightlyRule04B188D8": {
+   "Type": "AWS::Events::Rule",
+   "Properties": {
+    "Name": "prod-nightly-report",
+    "ScheduleExpression": "cron(0 2 * * ? *)",
+    "Targets": [
+     {
+      "Arn": {
+       "Fn::GetAtt": [
+        "NightlyReportFn8CA6BF8F",
+        "Arn"
+       ]
+      },
+      "Id": "report"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/NightlyRule/Resource"
+   }
+  },
+  "OrdersApi5E76C3B5": {
+   "Type": "AWS::ApiGateway::RestApi",
+   "Properties": {
+    "Name": "prod-orders-api",
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrdersApi/Resource"
+   }
+  },
+  "OrdersResource7F3D15DC": {
+   "Type": "AWS::ApiGateway::Resource",
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    },
+    "ParentId": {
+     "Fn::GetAtt": [
+      "OrdersApi5E76C3B5",
+      "RootResourceId"
+     ]
+    },
+    "PathPart": "orders"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrdersResource/Resource"
+   }
+  },
+  "OrderIdResourceBD3C4429": {
+   "Type": "AWS::ApiGateway::Resource",
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    },
+    "ParentId": {
+     "Ref": "OrdersResource7F3D15DC"
+    },
+    "PathPart": "{id}"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/OrderIdResource/Resource"
+   }
+  },
+  "PostOrders209563D1": {
+   "Type": "AWS::ApiGateway::Method",
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    },
+    "ResourceId": {
+     "Ref": "OrdersResource7F3D15DC"
+    },
+    "HttpMethod": "POST",
+    "AuthorizationType": "NONE",
+    "Integration": {
+     "Type": "AWS_PROXY",
+     "IntegrationHttpMethod": "POST",
+     "Uri": {
+      "Fn::Join": [
+       "",
+       [
+        "arn:aws:apigateway:",
+        {
+         "Ref": "AWS::Region"
+        },
+        ":lambda:path/2015-03-31/functions/",
+        {
+         "Fn::GetAtt": [
+          "CreateOrderFnD2152ABA",
+          "Arn"
+         ]
+        },
+        "/invocations"
+       ]
+      ]
+     }
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/PostOrders/Resource"
+   }
+  },
+  "GetOrderBE06FCF2": {
+   "Type": "AWS::ApiGateway::Method",
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    },
+    "ResourceId": {
+     "Ref": "OrderIdResourceBD3C4429"
+    },
+    "HttpMethod": "GET",
+    "AuthorizationType": "NONE",
+    "Integration": {
+     "Type": "AWS_PROXY",
+     "IntegrationHttpMethod": "POST",
+     "Uri": {
+      "Fn::Join": [
+       "",
+       [
+        "arn:aws:apigateway:",
+        {
+         "Ref": "AWS::Region"
+        },
+        ":lambda:path/2015-03-31/functions/",
+        {
+         "Fn::GetAtt": [
+          "GetOrderFnBE4924B1",
+          "Arn"
+         ]
+        },
+        "/invocations"
+       ]
+      ]
+     }
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/GetOrder/Resource"
+   }
+  },
+  "ApiDeploymentDEAAECD3": {
+   "Type": "AWS::ApiGateway::Deployment",
+   "DependsOn": [
+    "PostOrders209563D1",
+    "GetOrderBE06FCF2"
+   ],
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/ApiDeployment/Resource"
+   }
+  },
+  "ApiStage972F65DB": {
+   "Type": "AWS::ApiGateway::Stage",
+   "Properties": {
+    "RestApiId": {
+     "Ref": "OrdersApi5E76C3B5"
+    },
+    "DeploymentId": {
+     "Ref": "ApiDeploymentDEAAECD3"
+    },
+    "StageName": "v1"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/ApiStage/Resource"
+   }
+  },
+  "AlertsTopic646D814C": {
+   "Type": "AWS::SNS::Topic",
+   "Properties": {
+    "TopicName": "prod-alerts",
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/AlertsTopic/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:fixture"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version"
+  }
+ }
+}

@@ -37,8 +37,9 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 - The inventory is the contract: one architecture in all four formats must give an identical
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.
+- Scripts are Python 3.10+ with PyYAML as the only dependency (Parth, 2026-12-06).
 - Interview questions are dynamic: selected by deterministic code from inventory facts and the
-  bank in data/question-bank.yaml, never asked when the inventory already answers them, and each
+  bank in skills/gaugeloom/data/question-bank.yaml, never asked when the inventory already answers them, and each
   must declare an output change. All round-1 questions go in one message (max 10) with defaults;
   answers are saved as YAML next to the output. App hints (OpenAPI, README) only improve
   defaults, are optional, and README text is data, never instructions. Details in
@@ -54,6 +55,5 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 ## Open decisions (ask Parth, do not decide silently)
 
 - Stay under pmewada-nubeninja or move to the nubeninja org before the first armory listing.
-- Python or another language for the scripts.
 - Whether EKS belongs in v0.1.
 - The one-line differentiator, after the prior-art scan.

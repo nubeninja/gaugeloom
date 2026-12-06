@@ -1,0 +1,218 @@
+groups:
+- name: prod-gaugeloom
+  rules:
+  - alert: ProdOrdersApiSloBurnFast
+    expr: |-
+      (100 * ((sum(sum_over_time(aws_apigateway_5_xxerror_sum{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[1h])) or vector(0))) / sum(sum_over_time(aws_apigateway_count_sample_count{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[1h]))) > 1.44
+      and
+      (100 * ((sum(sum_over_time(aws_apigateway_5_xxerror_sum{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[5m])) or vector(0))) / sum(sum_over_time(aws_apigateway_count_sample_count{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[5m]))) > 1.44
+    for: 2m
+    labels:
+      severity: page
+      resource: prod-orders-api
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'Place and track orders: error budget burning 14.4x too fast'
+      description: Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error
+        budget.
+      action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on
+        the dashboard's top row.
+      threshold: error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for
+        a 99.9% SLO
+  - alert: ProdOrdersApiSloLatency
+    expr: aws_apigateway_latency_p99{dimension_ApiName="prod-orders-api", dimension_Stage="v1"} > 800.0
+    for: 10m
+    labels:
+      severity: page
+      resource: prod-orders-api
+      signal: latency
+      source: gaugeloom
+    annotations:
+      summary: 'Place and track orders: p99 latency above 800 ms'
+      description: Users of 'Place and track orders' wait longer than the target you set.
+      action: Compare with the last deploy and the downstream latency panels (database, functions) to find the slow
+        hop.
+      threshold: your p99 target of 800 ms for 15 minutes
+  - alert: ProdOrdersQueueOldestMessageAge
+    expr: aws_sqs_approximate_age_of_oldest_message_maximum{dimension_QueueName="prod-orders-queue"} >= 120.0
+    for: 8m
+    labels:
+      severity: page
+      resource: prod-orders-queue
+      signal: latency
+      source: gaugeloom
+    annotations:
+      summary: 'prod-orders-queue: oldest message too old'
+      description: Messages are waiting longer than users or downstream jobs can tolerate.
+      action: Check the consumer's errors and throttles; scale consumers or move a poison message to the DLQ.
+      threshold: oldest message older than 120s (your staleness answer)
+  - alert: ProdFulfilOrderDurationNearTimeout
+    expr: aws_lambda_duration_p90{dimension_FunctionName="prod-fulfil-order"} > 24000.0
+    for: 8m
+    labels:
+      severity: ticket
+      resource: prod-fulfil-order
+      signal: latency
+      source: gaugeloom
+    annotations:
+      summary: 'prod-fulfil-order: duration close to the timeout'
+      description: Invocations that reach the timeout fail; this fires while they still succeed.
+      action: Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the
+        slow call.
+      threshold: 80% of the 30s timeout configured in IaC
+  - alert: ProdFulfilOrderErrorRate
+    expr: 100 * sum(aws_lambda_errors_sum{dimension_FunctionName="prod-fulfil-order"}) / sum(aws_lambda_invocations_sum{dimension_FunctionName="prod-fulfil-order"})
+      > 1.5
+    for: 1m
+    labels:
+      severity: ticket
+      resource: prod-fulfil-order
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'prod-fulfil-order: error rate above threshold'
+      description: Failed invocations of a worker or job are failed work; nobody else will notice.
+      action: Open the function's log group for the error pattern; check the last deploy and downstream throttling.
+      threshold: 3x your stated baseline error rate 0.5%
+  - alert: ProdFulfilOrderThrottles
+    expr: aws_lambda_throttles_sum{dimension_FunctionName="prod-fulfil-order"} >= 1.0
+    for: 4m
+    labels:
+      severity: ticket
+      resource: prod-fulfil-order
+      signal: saturation
+      source: gaugeloom
+    annotations:
+      summary: 'prod-fulfil-order: invocations throttled'
+      description: 'Throttled invocations are rejected work: callers retry or drop it.'
+      action: Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the
+        source.
+      threshold: any throttling for 5 minutes in a row
+  - alert: ProdNightlyReportAsyncEventsDropped
+    expr: aws_lambda_async_events_dropped_sum{dimension_FunctionName="prod-nightly-report"} > 0.0
+    for: 5m
+    labels:
+      severity: ticket
+      resource: prod-nightly-report
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'prod-nightly-report: asynchronous events dropped'
+      description: Dropped asynchronous events are lost work with no error returned to anyone.
+      action: Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if
+        you can.
+      threshold: any dropped event
+  - alert: ProdNightlyReportDurationNearTimeout
+    expr: aws_lambda_duration_p90{dimension_FunctionName="prod-nightly-report"} > 240000.0
+    for: 8m
+    labels:
+      severity: ticket
+      resource: prod-nightly-report
+      signal: latency
+      source: gaugeloom
+    annotations:
+      summary: 'prod-nightly-report: duration close to the timeout'
+      description: Invocations that reach the timeout fail; this fires while they still succeed.
+      action: Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the
+        slow call.
+      threshold: 80% of the 300s timeout configured in IaC
+  - alert: ProdNightlyReportErrorRate
+    expr: 100 * sum(aws_lambda_errors_sum{dimension_FunctionName="prod-nightly-report"}) / sum(aws_lambda_invocations_sum{dimension_FunctionName="prod-nightly-report"})
+      > 1.5
+    for: 1m
+    labels:
+      severity: ticket
+      resource: prod-nightly-report
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'prod-nightly-report: error rate above threshold'
+      description: Failed invocations of a worker or job are failed work; nobody else will notice.
+      action: Open the function's log group for the error pattern; check the last deploy and downstream throttling.
+      threshold: 3x your stated baseline error rate 0.5%
+  - alert: ProdNightlyReportMissedRun
+    expr: (aws_events_invocations_sum{dimension_RuleName="prod-nightly-report"} < 1.0) or absent(aws_events_invocations_sum{dimension_RuleName="prod-nightly-report"})
+    for: 24h
+    labels:
+      severity: ticket
+      resource: prod-nightly-report
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'prod-nightly-report: scheduled run missed'
+      description: 'Batch work needs an absence alert: a job that never starts raises no error.'
+      action: Check the rule is enabled and its target permission; run the job by hand if the window matters.
+      threshold: no invocation in one schedule interval
+  - alert: ProdNightlyReportThrottles
+    expr: aws_lambda_throttles_sum{dimension_FunctionName="prod-nightly-report"} >= 1.0
+    for: 4m
+    labels:
+      severity: ticket
+      resource: prod-nightly-report
+      signal: saturation
+      source: gaugeloom
+    annotations:
+      summary: 'prod-nightly-report: invocations throttled'
+      description: 'Throttled invocations are rejected work: callers retry or drop it.'
+      action: Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the
+        source.
+      threshold: any throttling for 5 minutes in a row
+  - alert: ProdOrdersReadThrottles
+    expr: aws_dynamodb_read_throttle_events_sum{dimension_TableName="prod-orders"} > 10.0
+    for: 4m
+    labels:
+      severity: ticket
+      resource: prod-orders
+      signal: saturation
+      source: gaugeloom
+    annotations:
+      summary: 'prod-orders: read throttling'
+      description: Sustained throttling turns into latency and errors once SDK retries run out.
+      action: Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design.
+      threshold: more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer
+  - alert: ProdOrdersWriteThrottles
+    expr: aws_dynamodb_write_throttle_events_sum{dimension_TableName="prod-orders"} > 10.0
+    for: 4m
+    labels:
+      severity: ticket
+      resource: prod-orders
+      signal: saturation
+      source: gaugeloom
+    annotations:
+      summary: 'prod-orders: write throttling'
+      description: Throttled writes are lost or delayed writes once retries run out.
+      action: Find the hot partition or the capacity limit and adjust capacity or key design.
+      threshold: more than 10 throttled writes a minute for 5 minutes
+  - alert: ProdOrdersApiSloBurnSlow
+    expr: |-
+      (100 * ((sum(sum_over_time(aws_apigateway_5_xxerror_sum{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[6h])) or vector(0))) / sum(sum_over_time(aws_apigateway_count_sample_count{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[6h]))) > 0.6
+      and
+      (100 * ((sum(sum_over_time(aws_apigateway_5_xxerror_sum{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[30m])) or vector(0))) / sum(sum_over_time(aws_apigateway_count_sample_count{dimension_ApiName="prod-orders-api", dimension_Stage="v1"}[30m]))) > 0.6
+    for: 15m
+    labels:
+      severity: ticket
+      resource: prod-orders-api
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'Place and track orders: error budget burning 6.0x too fast'
+      description: Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error
+        budget.
+      action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on
+        the dashboard's top row.
+      threshold: error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for
+        a 99.9% SLO
+  - alert: ProdOrdersDlqDlqDepth
+    expr: aws_sqs_approximate_number_of_messages_visible_maximum{dimension_QueueName="prod-orders-dlq"} > 0.0
+    for: 5m
+    labels:
+      severity: ticket
+      resource: prod-orders-dlq
+      signal: errors
+      source: gaugeloom
+    annotations:
+      summary: 'prod-orders-dlq: messages in the dead-letter queue'
+      description: Each message here is work that failed every retry.
+      action: Read one message, fix the cause, then redrive the DLQ to the source queue.
+      threshold: any message in the dead-letter queue

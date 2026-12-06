@@ -1,7 +1,7 @@
 # Dynamic discovery questions
 
 Replaces the fixed 10-question interview. The question bank is in
-[data/question-bank.yaml](../data/question-bank.yaml).
+[skills/gaugeloom/data/question-bank.yaml](../skills/gaugeloom/data/question-bank.yaml).
 
 **Principle:** the inventory says what exists, so never ask for it. Ask only what IaC cannot
 know, and only when the answer changes an output. A stack with one Lambda and a queue gets a

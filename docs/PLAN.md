@@ -54,7 +54,7 @@ Optional app hints (an OpenAPI file or README) sharpen the defaults for journeys
 dependencies; they are never required.
 
 Design, layers, rules and sources: [QUESTIONS.md](QUESTIONS.md). Starter bank:
-[data/question-bank.yaml](../data/question-bank.yaml).
+[skills/gaugeloom/data/question-bank.yaml](../skills/gaugeloom/data/question-bank.yaml).
 
 ## Outputs
 
@@ -103,14 +103,20 @@ dashboards, Grafana and Datadog AI assistants, the platform-skills observability
 
 ## Task list (in order)
 
-- [ ] 1. One-hour prior-art scan; write the one-line differentiator
-- [ ] 2. Define the inventory schema
-- [ ] 3. Terraform/OpenTofu reader from plan JSON, with the serverless-api fixture
-- [ ] 4. CloudFormation reader and the `cdk synth` path, same fixture
-- [ ] 5. Parity test: four formats, one inventory
-- [ ] 6. Metric map for the 8 resource types above
-- [ ] 7. Fact extraction, question selector over `data/question-bank.yaml`, and the designer logic
-- [ ] 7b. Optional app-hints reader (OpenAPI, README) feeding question defaults
-- [ ] 8. CloudWatch generator, then Prometheus with YACE, then Grafana
-- [ ] 9. Eval harness and baseline comparison
-- [ ] 10. README, demo GIF, `v0.1` tag
+- [x] 1. Prior-art scan (2026-12-06). No close match. Nearest: cdk-monitoring-constructs (CDK
+      code, CloudWatch only, no interview), CloudWatch recommended alarms (per namespace, no
+      journeys or budget), and prompt-level observability skills that take a service description,
+      not IaC. One-line differentiator: still open, for Parth.
+- [x] 2. Inventory schema (`skills/gaugeloom/references/inventory-schema.md`)
+- [x] 3. Terraform/OpenTofu reader from plan JSON
+- [x] 4. CloudFormation reader and the `cdk synth` path
+- [x] 5. Parity test: four formats, one inventory (2 architectures so far; ClinicHub still to add)
+- [x] 6. Metric map, verified against AWS docs (13 kinds; three conflicts in AWS's own
+      recommended-alarms page recorded as `verified_note`)
+- [x] 7. Facts, question selector and designer (SLO burn-rate, budget, severity policy, Tier 2)
+- [x] 7b. App-hints reader (OpenAPI, README)
+- [x] 8. CloudWatch, Prometheus with YACE, and Grafana generators, plus design report and offline checks
+- [ ] 8b. Replace generated plan and CDK fixtures with real `terraform show -json` and `cdk synth`
+      output; run `promtool` and `cfn-lint` in CI; confirm YACE metric names on one real scrape
+- [ ] 9. Eval harness and baseline comparison (same stack without the skill, blind score)
+- [ ] 10. README eval table, before/after Grafana view, demo GIF, `v0.1` tag

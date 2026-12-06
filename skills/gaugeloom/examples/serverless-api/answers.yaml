@@ -1,0 +1,24 @@
+# Example answers for the serverless-api fixture (tests/fixtures/serverless-api).
+downtime_cost: revenue
+journeys:
+- name: Place and track orders
+  entrypoint: prod-orders-api
+  routes: ["POST /orders", "GET /orders/{id}"]
+  availability_pct: 99.9
+  latency_p99_ms: 800
+oncall: 24x7
+tooling:
+  outputs: [cloudwatch, prometheus, grafana]
+  grafana_datasource: prometheus
+  notify:
+  - {type: pagerduty, target: orders-oncall}
+rto_rpo: {rto_minutes: 30, rpo_minutes: 5}
+queue_staleness: {seconds: 120}
+dlq_owner: ticket
+scheduled_jobs: {finish_within_minutes: 60, missed_run: ticket}
+budget: small
+traffic_shape: {shape: spiky, error_rate_pct: 0.5, p99_ms: 450}
+dependencies: [Stripe]
+deploy_cadence: {cadence: daily, markers: true}
+last_incident: {incident: "fulfilment stalled for 40 minutes after a bad deploy", noisiest_alert: null}
+_unanswered: [deploy_cadence]

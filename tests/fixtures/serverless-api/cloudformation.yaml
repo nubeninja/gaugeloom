@@ -1,0 +1,160 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: serverless-api reference architecture (gaugeloom fixture)
+Parameters:
+  Env:
+    Type: String
+    Default: prod
+Resources:
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${Env}-orders"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  OrdersDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${Env}-orders-dlq"
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  OrdersQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${Env}-orders-queue"
+      VisibilityTimeout: 180
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt OrdersDlq.Arn
+        maxReceiveCount: 5
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  LambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: {}
+  CreateOrderFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Env}-create-order"
+      Runtime: python3.12
+      Handler: app.handler
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 10
+      MemorySize: 256
+      Code: {ZipFile: "def handler(e, c): pass"}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  GetOrderFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Env}-get-order"
+      Runtime: python3.12
+      Handler: app.handler
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 5
+      MemorySize: 128
+      Code: {ZipFile: "def handler(e, c): pass"}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  FulfilOrderFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Env}-fulfil-order"
+      Runtime: python3.12
+      Handler: app.handler
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 30
+      MemorySize: 512
+      ReservedConcurrentExecutions: 20
+      Code: {ZipFile: "def handler(e, c): pass"}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  NightlyReportFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Env}-nightly-report"
+      Runtime: python3.12
+      Handler: app.handler
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 300
+      MemorySize: 1024
+      Code: {ZipFile: "def handler(e, c): pass"}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  FulfilMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt OrdersQueue.Arn
+      FunctionName: !Ref FulfilOrderFn
+      BatchSize: 10
+  NightlyRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${Env}-nightly-report"
+      ScheduleExpression: cron(0 2 * * ? *)
+      Targets:
+        - {Arn: !GetAtt NightlyReportFn.Arn, Id: report}
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  OrdersApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub "${Env}-orders-api"
+      Tags:
+        - {Key: Environment, Value: !Ref Env}
+  OrdersResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref OrdersApi
+      ParentId: !GetAtt OrdersApi.RootResourceId
+      PathPart: orders
+  OrderIdResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref OrdersApi
+      ParentId: !Ref OrdersResource
+      PathPart: "{id}"
+  PostOrders:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref OrdersApi
+      ResourceId: !Ref OrdersResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CreateOrderFn.Arn}/invocations"
+  GetOrder:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref OrdersApi
+      ResourceId: !Ref OrderIdResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetOrderFn.Arn}/invocations"
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: [PostOrders, GetOrder]
+    Properties:
+      RestApiId: !Ref OrdersApi
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref OrdersApi
+      DeploymentId: !Ref ApiDeployment
+      StageName: v1
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${Env}-alerts"
+      Tags:
+        - {Key: Environment, Value: !Ref Env}

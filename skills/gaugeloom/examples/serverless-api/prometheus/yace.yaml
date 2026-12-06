@@ -1,0 +1,132 @@
+apiVersion: v1alpha1
+discovery:
+  jobs:
+  - type: AWS/ApiGateway
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: 4XXError
+      statistics:
+      - Average
+    - name: 5XXError
+      statistics:
+      - Average
+      - Sum
+    - name: Count
+      statistics:
+      - SampleCount
+    - name: IntegrationLatency
+      statistics:
+      - p99
+    - name: Latency
+      statistics:
+      - p99
+    searchTags:
+    - key: Environment
+      value: prod
+  - type: AWS/DynamoDB
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: ConsumedReadCapacityUnits
+      statistics:
+      - Sum
+    - name: ConsumedWriteCapacityUnits
+      statistics:
+      - Sum
+    - name: ReadThrottleEvents
+      statistics:
+      - Sum
+    - name: SuccessfulRequestLatency
+      statistics:
+      - Average
+    - name: SystemErrors
+      statistics:
+      - Sum
+    - name: WriteThrottleEvents
+      statistics:
+      - Sum
+    searchTags:
+    - key: Environment
+      value: prod
+  - type: AWS/Events
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: FailedInvocations
+      statistics:
+      - Sum
+    - name: Invocations
+      statistics:
+      - Sum
+    searchTags:
+    - key: Environment
+      value: prod
+  - type: AWS/Lambda
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: AsyncEventsDropped
+      statistics:
+      - Sum
+    - name: ConcurrentExecutions
+      statistics:
+      - Maximum
+    - name: Duration
+      statistics:
+      - p90
+      - p99
+    - name: Errors
+      statistics:
+      - Sum
+    - name: Invocations
+      statistics:
+      - Sum
+    - name: Throttles
+      statistics:
+      - Sum
+    searchTags:
+    - key: Environment
+      value: prod
+  - type: AWS/SNS
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: NumberOfNotificationsFailed
+      statistics:
+      - Sum
+    searchTags:
+    - key: Environment
+      value: prod
+  - type: AWS/SQS
+    regions:
+    - eu-west-1
+    period: 60
+    length: 300
+    metrics:
+    - name: ApproximateAgeOfOldestMessage
+      statistics:
+      - Maximum
+    - name: ApproximateNumberOfMessagesVisible
+      statistics:
+      - Average
+      - Maximum
+    - name: NumberOfMessagesDeleted
+      statistics:
+      - Sum
+    - name: NumberOfMessagesSent
+      statistics:
+      - Sum
+    searchTags:
+    - key: Environment
+      value: prod

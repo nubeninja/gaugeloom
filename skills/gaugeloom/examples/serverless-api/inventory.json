@@ -1,0 +1,264 @@
+{
+ "schema_version": 1,
+ "source": {
+  "format": "terraform",
+  "paths": [
+   "tests/fixtures/serverless-api/terraform.plan.json"
+  ]
+ },
+ "regions": [
+  "eu-west-1"
+ ],
+ "resources": [
+  {
+   "kind": "apigw_rest_api",
+   "id": "aws_api_gateway_rest_api.orders",
+   "name": "prod-orders-api",
+   "label": "prod-orders-api",
+   "source_type": "aws_api_gateway_rest_api",
+   "props": {
+    "stages": [
+     "v1"
+    ]
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "apigw_stage",
+   "id": "aws_api_gateway_stage.v1",
+   "name": "v1",
+   "label": "v1",
+   "source_type": "aws_api_gateway_stage",
+   "props": {},
+   "tags": {},
+   "flags": []
+  },
+  {
+   "kind": "dynamodb_table",
+   "id": "aws_dynamodb_table.orders",
+   "name": "prod-orders",
+   "label": "prod-orders",
+   "source_type": "aws_dynamodb_table",
+   "props": {
+    "billing_mode": "PAY_PER_REQUEST",
+    "stream": false
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "event_rule",
+   "id": "aws_cloudwatch_event_rule.nightly",
+   "name": "prod-nightly-report",
+   "label": "prod-nightly-report",
+   "source_type": "aws_cloudwatch_event_rule",
+   "props": {
+    "schedule": "cron(0 2 * * ? *)"
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "lambda_function",
+   "id": "aws_lambda_function.create_order",
+   "name": "prod-create-order",
+   "label": "prod-create-order",
+   "source_type": "aws_lambda_function",
+   "props": {
+    "runtime": "python3.12",
+    "timeout_s": 10,
+    "memory_mb": 256,
+    "reserved_concurrency": null,
+    "has_dlq": false,
+    "invoked_async": false,
+    "polls": [],
+    "scheduled": false,
+    "behind_api": true
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "lambda_function",
+   "id": "aws_lambda_function.fulfil_order",
+   "name": "prod-fulfil-order",
+   "label": "prod-fulfil-order",
+   "source_type": "aws_lambda_function",
+   "props": {
+    "runtime": "python3.12",
+    "timeout_s": 30,
+    "memory_mb": 512,
+    "reserved_concurrency": 20,
+    "has_dlq": false,
+    "invoked_async": false,
+    "polls": [
+     "aws_sqs_queue.orders"
+    ],
+    "scheduled": false,
+    "behind_api": false
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "lambda_function",
+   "id": "aws_lambda_function.get_order",
+   "name": "prod-get-order",
+   "label": "prod-get-order",
+   "source_type": "aws_lambda_function",
+   "props": {
+    "runtime": "python3.12",
+    "timeout_s": 5,
+    "memory_mb": 128,
+    "reserved_concurrency": null,
+    "has_dlq": false,
+    "invoked_async": false,
+    "polls": [],
+    "scheduled": false,
+    "behind_api": true
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "lambda_function",
+   "id": "aws_lambda_function.nightly_report",
+   "name": "prod-nightly-report",
+   "label": "prod-nightly-report",
+   "source_type": "aws_lambda_function",
+   "props": {
+    "runtime": "python3.12",
+    "timeout_s": 300,
+    "memory_mb": 1024,
+    "reserved_concurrency": null,
+    "has_dlq": false,
+    "invoked_async": true,
+    "polls": [],
+    "scheduled": true,
+    "behind_api": false
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "sns_topic",
+   "id": "aws_sns_topic.alerts",
+   "name": "prod-alerts",
+   "label": "prod-alerts",
+   "source_type": "aws_sns_topic",
+   "props": {
+    "fifo": false
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "sqs_queue",
+   "id": "aws_sqs_queue.orders_dlq",
+   "name": "prod-orders-dlq",
+   "label": "prod-orders-dlq",
+   "source_type": "aws_sqs_queue",
+   "props": {
+    "fifo": false,
+    "visibility_timeout_s": 30,
+    "retention_s": 1209600,
+    "is_dlq": true,
+    "has_dlq": false
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  },
+  {
+   "kind": "sqs_queue",
+   "id": "aws_sqs_queue.orders",
+   "name": "prod-orders-queue",
+   "label": "prod-orders-queue",
+   "source_type": "aws_sqs_queue",
+   "props": {
+    "fifo": false,
+    "visibility_timeout_s": 180,
+    "retention_s": 345600,
+    "is_dlq": false,
+    "has_dlq": true
+   },
+   "tags": {
+    "Environment": "prod"
+   },
+   "flags": [],
+   "env": "prod"
+  }
+ ],
+ "relations": [
+  {
+   "from": "aws_sqs_queue.orders",
+   "rel": "dead_letter_queue",
+   "to": "aws_sqs_queue.orders_dlq"
+  },
+  {
+   "from": "aws_sqs_queue.orders",
+   "rel": "triggers",
+   "to": "aws_lambda_function.fulfil_order",
+   "mode": "poll"
+  },
+  {
+   "from": "aws_cloudwatch_event_rule.nightly",
+   "rel": "triggers",
+   "to": "aws_lambda_function.nightly_report",
+   "mode": "async"
+  },
+  {
+   "from": "aws_api_gateway_stage.v1",
+   "rel": "stage_of",
+   "to": "aws_api_gateway_rest_api.orders"
+  }
+ ],
+ "routes": [
+  {
+   "api": "aws_api_gateway_rest_api.orders",
+   "method": "POST",
+   "path": "/orders",
+   "target": "aws_lambda_function.create_order"
+  },
+  {
+   "api": "aws_api_gateway_rest_api.orders",
+   "method": "GET",
+   "path": "/orders/{id}",
+   "target": "aws_lambda_function.get_order"
+  }
+ ],
+ "existing_alarms": [],
+ "unsupported": [],
+ "warnings": [],
+ "environments": [
+  "prod"
+ ],
+ "unresolved": []
+}

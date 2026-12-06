@@ -1,0 +1,282 @@
+{
+ "Resources": {
+  "WebAlb9170D8A5": {
+   "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+   "Properties": {
+    "Name": "prod-web-alb",
+    "Type": "application",
+    "Scheme": "internet-facing",
+    "Subnets": {
+     "Ref": "Subnets"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/WebAlb/Resource"
+   }
+  },
+  "WebTg26A93F04": {
+   "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+   "Properties": {
+    "Name": "prod-web-tg",
+    "Protocol": "HTTP",
+    "Port": 8080,
+    "TargetType": "ip",
+    "VpcId": {
+     "Ref": "VpcId"
+    },
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/WebTg/Resource"
+   }
+  },
+  "HttpsListenerB643C0E8": {
+   "Type": "AWS::ElasticLoadBalancingV2::Listener",
+   "Properties": {
+    "LoadBalancerArn": {
+     "Ref": "WebAlb9170D8A5"
+    },
+    "Port": 443,
+    "Protocol": "HTTPS",
+    "Certificates": [
+     {
+      "CertificateArn": {
+       "Ref": "CertificateArn"
+      }
+     }
+    ],
+    "DefaultActions": [
+     {
+      "Type": "forward",
+      "TargetGroupArn": {
+       "Ref": "WebTg26A93F04"
+      }
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/HttpsListener/Resource"
+   }
+  },
+  "ClusterD75DC68B": {
+   "Type": "AWS::ECS::Cluster",
+   "Properties": {
+    "ClusterName": "prod-cluster",
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/Cluster/Resource"
+   }
+  },
+  "TaskDef22DDD28D": {
+   "Type": "AWS::ECS::TaskDefinition",
+   "Properties": {
+    "Family": "prod-web",
+    "RequiresCompatibilities": [
+     "FARGATE"
+    ],
+    "Cpu": "512",
+    "Memory": "1024",
+    "NetworkMode": "awsvpc",
+    "ContainerDefinitions": [
+     {
+      "Name": "web",
+      "Image": "public.ecr.aws/nginx/nginx:latest",
+      "PortMappings": [
+       {
+        "ContainerPort": 8080
+       }
+      ]
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/TaskDef/Resource"
+   }
+  },
+  "WebService9BE78632": {
+   "Type": "AWS::ECS::Service",
+   "DependsOn": [
+    "HttpsListenerB643C0E8"
+   ],
+   "Properties": {
+    "ServiceName": "prod-web",
+    "Cluster": {
+     "Ref": "ClusterD75DC68B"
+    },
+    "LaunchType": "FARGATE",
+    "DesiredCount": 3,
+    "TaskDefinition": {
+     "Ref": "TaskDef22DDD28D"
+    },
+    "LoadBalancers": [
+     {
+      "ContainerName": "web",
+      "ContainerPort": 8080,
+      "TargetGroupArn": {
+       "Ref": "WebTg26A93F04"
+      }
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/WebService/Resource"
+   }
+  },
+  "WebScalingCF744899": {
+   "Type": "AWS::ApplicationAutoScaling::ScalableTarget",
+   "Properties": {
+    "MaxCapacity": 12,
+    "MinCapacity": 3,
+    "ResourceId": {
+     "Fn::Join": [
+      "",
+      [
+       "service/",
+       {
+        "Ref": "ClusterD75DC68B"
+       },
+       "/",
+       {
+        "Fn::GetAtt": [
+         "WebService9BE78632",
+         "Name"
+        ]
+       }
+      ]
+     ]
+    },
+    "ScalableDimension": "ecs:service:DesiredCount",
+    "ServiceNamespace": "ecs"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/WebScaling/Resource"
+   }
+  },
+  "DbE90A8B3D": {
+   "Type": "AWS::RDS::DBInstance",
+   "Properties": {
+    "DBInstanceIdentifier": "prod-db",
+    "Engine": "postgres",
+    "DBInstanceClass": "db.r6g.large",
+    "AllocatedStorage": "200",
+    "MultiAZ": true,
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/Db/Resource"
+   }
+  },
+  "AlertsTopic646D814C": {
+   "Type": "AWS::SNS::Topic",
+   "Properties": {
+    "TopicName": "prod-web-alerts",
+    "Tags": [
+     {
+      "Key": "Environment",
+      "Value": "prod"
+     },
+     {
+      "Key": "Team",
+      "Value": "web"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/AlertsTopic/Resource"
+   }
+  },
+  "DbCpuAlarmAA7BB829": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmName": "prod-db-cpu",
+    "Namespace": "AWS/RDS",
+    "MetricName": "CPUUtilization",
+    "Dimensions": [
+     {
+      "Name": "DBInstanceIdentifier",
+      "Value": {
+       "Ref": "DbE90A8B3D"
+      }
+     }
+    ],
+    "Statistic": "Average",
+    "Period": 300,
+    "EvaluationPeriods": 3,
+    "Threshold": 80,
+    "ComparisonOperator": "GreaterThanThreshold"
+   },
+   "Metadata": {
+    "aws:cdk:path": "Stack/DbCpuAlarm/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:fixture"
+   }
+  }
+ },
+ "Parameters": {
+  "VpcId": {
+   "Type": "AWS::EC2::VPC::Id"
+  },
+  "Subnets": {
+   "Type": "List<AWS::EC2::Subnet::Id>"
+  },
+  "CertificateArn": {
+   "Type": "String"
+  },
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version"
+  }
+ }
+}

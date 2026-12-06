@@ -234,3 +234,6 @@ plan.out
 crash.log
 cdk.out/
 node_modules/
+
+# CDK fixtures are test inputs, keep them
+!tests/fixtures/*/cdk.out/

@@ -1,0 +1,27 @@
+route:
+  receiver: gaugeloom-ticket
+  group_by:
+  - alertname
+  - resource
+  routes:
+  - matchers:
+    - source="gaugeloom"
+    - severity="page"
+    receiver: gaugeloom-page
+    repeat_interval: 1h
+  - matchers:
+    - source="gaugeloom"
+    - severity="ticket"
+    receiver: gaugeloom-ticket
+    repeat_interval: 12h
+  - matchers:
+    - source="gaugeloom"
+    - severity="digest"
+    receiver: gaugeloom-digest
+    group_interval: 24h
+    repeat_interval: 24h
+receivers:
+- name: gaugeloom-page
+- name: gaugeloom-ticket
+- name: gaugeloom-digest
+_comment: Merge into your Alertmanager config and fill each receiver (pagerduty_configs, slack_configs, email_configs).

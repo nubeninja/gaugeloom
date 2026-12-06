@@ -1,0 +1,19 @@
+[project]
+name = "gaugeloom"
+version = "0.1.0"
+description = "IaC-driven observability design for AWS: CloudWatch, Prometheus and Grafana"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6"]
+license = "Apache-2.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]

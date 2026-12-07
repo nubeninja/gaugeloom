@@ -54,7 +54,7 @@ different interview from a three-tier ALB, ECS and RDS stack.
 | Many thresholds "depend on your situation": normal traffic baseline, acceptable error rate, latency targets, predictable or not | Baseline and traffic-shape questions | CloudWatch recommended alarms |
 | Ownership, on-call, environments, deploy cadence | Governance and application layers | Platform engineering practice |
 
-## Eval additions (see PLAN.md)
+## Eval additions
 
 - **Relevance:** no question is asked whose answer the inventory already gives.
 - **Cap:** round 1 has at most 10 questions.

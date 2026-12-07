@@ -237,3 +237,8 @@ node_modules/
 
 # CDK fixtures are test inputs, keep them
 !tests/fixtures/*/cdk.out/
+
+# Private working files: never publish
+CLAUDE.md
+docs/PLAN.md
+.claude/

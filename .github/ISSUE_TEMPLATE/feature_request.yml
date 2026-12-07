@@ -1,11 +1,26 @@
 name: Feature request
-description: Suggest a new command, output, question or behavior.
+description: Suggest something new, or a change to an existing alert, threshold, question, command or output.
 labels: [enhancement, triage]
 body:
   - type: markdown
     attributes:
       value: |
         Search existing issues first; if one matches, add a 👍 and your use case there instead. Check [the roadmap](https://github.com/nubeninja/gaugeloom/blob/main/docs/ROADMAP.md) too.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of request is this?
+      options:
+        - Something new (command, output, question, behavior)
+        - A change to something that exists (alert, threshold, question, command, output)
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: What should change? (existing features only)
+      description: The alert title, question id, command or file.
+      placeholder: "Question queue_staleness, or the 'Lambda duration near timeout' alert"
   - type: textarea
     id: problem
     attributes:
@@ -18,7 +33,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: What should gaugeloom do? Commands, outputs or questions you imagine.
+      description: What should gaugeloom do? For thresholds and severities, say what an on-call engineer would gain or lose.
     validations:
       required: true
   - type: textarea

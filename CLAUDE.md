@@ -59,6 +59,10 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 - Releases are tag-driven (`vX.Y.Z`, see docs/RELEASING.md). Users only get an update when the
   plugin.json version changes, so bump it with `python tools/release.py bump X.Y.Z`, which keeps
   plugin.json, SKILL.md, pyproject.toml and CHANGELOG.md in step.
+- Every diagram or image in the README and docs ships in two themes that follow the reader's
+  system: `docs/images/<name>-light.svg` and `<name>-dark.svg`, shown with a `<picture>` element
+  and `prefers-color-scheme` sources. Draw them in `tools/readme_images.py`, never by hand; no
+  single-theme PNG diagrams (Parth, 2026-12-07). Tests enforce the pairs.
 - Slash commands live in `commands/` and drive the same engine; each must be listed in the README
   and in `commands/help.md` (tests enforce it).
 

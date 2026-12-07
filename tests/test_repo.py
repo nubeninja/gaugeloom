@@ -44,3 +44,22 @@ def test_every_command_is_documented_in_help():
     help_text = (ROOT / "commands" / "help.md").read_text()
     for cmd in (ROOT / "commands").glob("*.md"):
         assert f"/gaugeloom:{cmd.stem}" in help_text, cmd.name
+
+
+def test_every_diagram_has_light_and_dark_themes():
+    images = ROOT / "docs" / "images"
+    names = {p.name.rsplit("-", 1)[0] for p in images.glob("*.svg")}
+    assert names, "docs/images has no diagrams"
+    for name in names:
+        assert (images / f"{name}-light.svg").is_file(), name
+        assert (images / f"{name}-dark.svg").is_file(), name
+
+
+def test_readme_diagrams_follow_the_system_theme():
+    import re
+
+    readme = (ROOT / "README.md").read_text()
+    for name in set(re.findall(r"docs/images/([\w-]+)-(?:light|dark)\.svg", readme)):
+        assert f'media="(prefers-color-scheme: dark)" srcset="docs/images/{name}-dark.svg"' in readme, name
+        assert f'media="(prefers-color-scheme: light)" srcset="docs/images/{name}-light.svg"' in readme, name
+    assert not re.search(r"!\[[^\]]*\]\([^)]*\.(png|jpe?g|webp)\)", readme), "use a <picture> with light and dark SVGs"

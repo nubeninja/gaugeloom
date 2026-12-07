@@ -14,26 +14,26 @@
 
 # gaugeloom
 
-gaugeloom is a Claude Code plugin. It reads your repository's AWS infrastructure code, asks only
-what the code cannot tell it, and designs the alerts, dashboards and metrics your stack needs.
+The plugin reads your repository's AWS infrastructure code, asks only what the code can't tell it,
+and designs the alerts, dashboards and metrics your stack needs.
 
 It reads Terraform, OpenTofu, Terragrunt, CloudFormation and CDK, and it writes CloudWatch,
 Prometheus and Grafana configuration. Every alert comes with a reason, its threshold's source and
 a first action for the person on call. It never touches your AWS account.
 
-> **Status: beta.** Tested on two real Terraform stacks. Known limits are under [Limits](#limits)
+> **Status: beta.** It has been tested on two real Terraform stacks. Known limits are under [Limits](#limits)
 > and in the [roadmap](docs/ROADMAP.md).
 
 ## What it makes
 
-- **A budgeted alert set:** SLO burn-rate alerts on user journeys first, then verified AWS metrics.
-  15 notifying alerts by default; the rest go to the dashboard, with the reason.
-- **Dashboards** for CloudWatch or Grafana, SLO row first, then golden signals per resource.
-- **Prometheus rules** over YACE, with Alertmanager routing by severity.
-- **An IaC patch** in your own CloudFormation or Terraform style, plus fixes for what you already
-  have: an alarm that notifies nobody, logs kept forever, missing access logs.
-- **A preview page** you can edit before any code is written, and a plain-language catalog of
-  every metric and alert.
+- **A budgeted alert set.** SLO burn-rate alerts on user journeys come first, then verified AWS
+  metrics. You get 15 notifying alerts by default, and the rest go to the dashboard with the reason.
+- **Dashboards.** CloudWatch or Grafana, with the SLO row first and golden signals per resource below it.
+- **Prometheus rules.** They run over YACE, with Alertmanager routing by severity.
+- **An IaC patch.** It's written in your own CloudFormation or Terraform style, and it fixes what
+  you already have: an alarm that notifies nobody, logs kept forever, missing access logs.
+- **A preview page.** You can edit it before any code is written. It comes with a plain-language
+  catalog of every metric and alert.
 
 ## Quick start
 
@@ -53,8 +53,6 @@ Then open the repository you want to monitor and run:
 
 Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
 
-
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
@@ -68,15 +66,14 @@ Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
    Terragrunt as one JSON per unit. It never parses HCL, and it asks before any command that
    needs credentials.
 2. **Ask.** Questions come from what the code contains: a queue gets a staleness question, a
-   database gets RTO and RPO, a cron job gets a missed-run question. At most 10, each with a default.
+   database gets RTO and RPO, a cron job gets a missed-run question. You get at most 10, each
+   with a default.
 3. **Design.** Thresholds come from your stack: Lambda duration against its timeout, RDS storage
    against its size, queue age from your answer. Existing alarms and dashboards are built on, not
    duplicated.
 4. **Preview.** `preview/dashboard.html` opens in your browser, drawn as CloudWatch or Grafana.
-   Change thresholds, severities or on/off, export your edits, and gaugeloom learns them.
-5. **Generate.** After you approve: the code, the design report, and offline checks of every file.
-
-
+   Change thresholds, severities or on/off, then export your edits and the plugin learns them.
+5. **Generate.** After you approve, you get the code, the design report and offline checks of every file.
 
 <p align="center">
   <picture>
@@ -86,7 +83,7 @@ Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
   </picture>
 </p>
 
-Symptoms page, causes ticket. A cause pages only when it is definite and imminent, such as a full
+The rule is simple: symptoms page, causes ticket. A cause pages only when it's definite and imminent, such as a full
 disk or no healthy targets. Alerts over the budget stay on the dashboard and the report lists
 them, so nothing is silently dropped.
 
@@ -107,7 +104,7 @@ them, so nothing is silently dropped.
 
 ## Output
 
-gaugeloom writes to `gaugeloom-out/` or the folder you name:
+Output goes to `gaugeloom-out/` or the folder you name:
 
 | File | Contents |
 | --- | --- |
@@ -131,36 +128,36 @@ log group, so it shows `iac-patch/`).
 - **Symptoms page, causes ticket.** User journeys get multiwindow SLO burn-rate alerts (14.4x and
   6x). A cause alert pages only when the problem is definite and imminent, such as a full disk or
   no healthy targets. Everything else is a ticket or a
-  panel. Nobody gets woken for a warning.
+  panel, so nobody gets woken for a warning.
 - **An alert budget stops alert fatigue at design time.** The default is 15 notifying alerts.
-  Lower-priority alerts move to the dashboard and are listed as "considered, not alerted". If an SLO
-  already covers an alert, it's skipped and you're told why.
+  Lower-priority alerts move to the dashboard and are listed as "considered, not alerted". If an
+  SLO already covers an alert, it's skipped and you're told why.
 - **Thresholds come from your stack, not a blog post.** Lambda duration is measured against its
   own timeout and RDS storage against its allocated size. Queue age comes from your staleness
   answer, replica lag from your RPO.
-- **Metric names are verified.** A wrong name means an empty graph. Every metric, dimension set and statistic in the map cites the
-  AWS page that confirms it. That check found three places where AWS's own recommended-alarms
+- **Metric names are verified.** A wrong name means an empty graph, so every metric, dimension set
+  and statistic in the map cites the AWS page that confirms it. That check found three places where AWS's own recommended-alarms
   page lists dimensions that never receive data (DynamoDB SystemErrors, ECS Service Connect,
   SNS SMS).
 - **It builds on what you have.** Existing alarms, dashboards, log groups, X-Ray, Container
-  Insights, canaries, and Datadog, New Relic or OpenTelemetry agents are detected and never
+  Insights, canaries and Datadog, New Relic or OpenTelemetry agents are detected and never
   duplicated. Weak spots become a numbered fix list: an alarm that notifies nobody, logs kept
   forever, missing access logs.
 - **It writes into your IaC, in your style, and only after you approve.** Alarms come as
   CloudFormation or Terraform that reference your resources (`!GetAtt WebAlb.LoadBalancerFullName`,
   `aws_lb.web.arn_suffix`) and follow your repo's naming pattern. The only trace of the tool is
-  a `MadeUsing = gaugeloom` tag. That's it.
+  a `MadeUsing = gaugeloom` tag.
 - **You see it before you deploy it.** A self-contained preview, drawn like CloudWatch or Grafana,
   shows every panel and where each alert fires. Change thresholds, severities or on/off in the
-  page, and gaugeloom remembers what you changed.
+  page, and the plugin remembers what you changed.
 - **Four outputs, one design.** CloudWatch, Prometheus with YACE, Grafana and the IaC patch can't
-  disagree.
+  disagree with each other.
 - **No account access.** It works from files. You can run it on any repo without credentials.
 
 ### How it compares
 
 Other tools add alarms to a stack at deploy time, or give you per-service presets. They do that
-job well. gaugeloom works one step earlier, at design time. It reads Terraform, OpenTofu,
+job well. This plugin works one step earlier, at design time. It reads Terraform, OpenTofu,
 Terragrunt, CloudFormation and CDK, asks about your users and your on-call, and puts SLO alerts
 first under a budget. It also builds on the monitoring you already have, and writes CloudWatch,
 Prometheus and Grafana from one design.
@@ -179,7 +176,7 @@ claude plugin marketplace remove gaugeloom-solo        # optional
 ```
 
 Inside a session, use `/plugin` for the same actions and `/reload-plugins` after an update.
-Install from this marketplace or from armory, not both, or the skill loads twice. Uninstalling
+Install from this marketplace or from Armory, not both, or the skill loads twice. Uninstalling
 leaves your generated output folders in place.
 
 ## Run the engine yourself
@@ -211,12 +208,12 @@ $GL check out
 
 ## Roadmap and feature requests
 
-Next: real-tool test fixtures and a published eval, thresholds from a metric export,
-Application Signals SLOs, more resource types, then a CI drift check and a multi-region view.
-Details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Next up are real-tool test fixtures and a published eval, thresholds from a metric export,
+Application Signals SLOs and more resource types. After that come a CI drift check and a
+multi-region view. Details are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 To request a feature or report a wrong metric, [open an issue](https://github.com/nubeninja/gaugeloom/issues/new/choose)
-and pick a template; add a 👍 to an existing one to vote. See [CONTRIBUTING.md](CONTRIBUTING.md).
+and pick a template. Add a 👍 to an existing issue to vote for it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security and releases
 
@@ -225,4 +222,4 @@ for how tagged releases are built and published. Changes are in the [CHANGELOG](
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Licensed under Apache-2.0. See [LICENSE](LICENSE).

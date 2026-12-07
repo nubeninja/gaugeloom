@@ -11,8 +11,8 @@ from typing import Any
 
 import yaml
 
+from . import conventions, improve, predicate, questions
 from . import facts as factmod
-from . import improve, predicate, questions
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 DEFAULT_ALERT_BUDGET = 15
@@ -180,6 +180,17 @@ class Designer:
         if source.startswith("param:"):
             hint = source.split(":", 1)[1]
             return self._owned(self._param(res, dim, f"{dim} of {res['label']}: {hint}"), res)
+        if source.startswith("prop:"):
+            _, key, hint = (source.split(":", 2) + [""])[:3]
+            known = res["props"].get(key)
+            if isinstance(known, str) and known and not known.startswith("<unresolved:"):
+                return self._owned({"value": known}, res)
+            return self._owned(self._param(res, dim, f"{dim} of {res['label']}: {hint or key}"), res)
+        if source == "region":
+            regions = self.inv.get("regions") or []
+            if len(regions) == 1:
+                return {"value": regions[0]}
+            return self._param(res, dim, f"AWS region of {res['label']}", default=regions[0] if regions else None)
         raise ValueError(f"unknown dimension source {source}")
 
     def _param(self, res: dict, dim: str, description: str, default: Any = None) -> dict:
@@ -292,6 +303,16 @@ class Designer:
             (a.get("namespace"), a.get("metric"), t): a for a in self.inv.get("existing_alarms") or [] for t in a.get("targets") or []
         }
         external = self.external_alerts()
+        # A Terraform module often names the cluster, its instances and its alarms the same. Where two watched
+        # resources share a label, alert titles and ids carry the kind too, so they stay unique and readable.
+        watched = [r for r in self.inv["resources"] if r["kind"] in self.mmap["kinds"]]
+        seen: dict[str, int] = {}
+        for r in watched:
+            seen[r["label"]] = seen.get(r["label"], 0) + 1
+        shared = {label for label, n in seen.items() if n > 1}
+        same_kind: dict[tuple[str, str], int] = {}
+        for r in watched:
+            same_kind[(r["kind"], r["label"])] = same_kind.get((r["kind"], r["label"]), 0) + 1
 
         for res in self.inv["resources"]:
             spec = self.mmap["kinds"].get(res["kind"])
@@ -301,13 +322,21 @@ class Designer:
             if not predicate.evaluate(spec.get("applies_when"), names):
                 continue
             dims = self.dims(res, spec)
+            metrics = [dict(m) for m in spec.get("dashboard") or [] if predicate.evaluate(m.get("applies_when"), names)]
+            for m in metrics:
+                found = self.on_existing_dashboard(spec["namespace"], m["metric"], dims, res.get("name"))
+                if found:
+                    m["existing"] = found
             dashboards.append(
                 {
                     "resource": res["label"],
+                    "resource_id": res["id"],
                     "kind": res["kind"],
+                    "title": self.kind_title(res["kind"]),
+                    "group": self.kind_group(res["kind"])["id"],
                     "namespace": spec["namespace"],
                     "dims": dims,
-                    "metrics": [m for m in spec.get("dashboard") or [] if predicate.evaluate(m.get("applies_when"), names)],
+                    "metrics": metrics,
                 }
             )
             for alarm in spec.get("alarms") or []:
@@ -316,7 +345,13 @@ class Designer:
                 key = (spec["namespace"], alarm["metric"], res["id"])
                 if key in existing:
                     skipped.append(
-                        {"resource": res["label"], "alarm": alarm["id"], "why": "an alarm on this metric already exists in your IaC"}
+                        {
+                            "resource": res["label"],
+                            "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
+                            "why": "an alarm on this metric already exists in your IaC",
+                        }
                     )
                     value, why, _ = self.threshold(res, alarm)
                     self.existing_matches.append(
@@ -329,12 +364,22 @@ class Designer:
                         {
                             "resource": res["label"],
                             "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
                             "why": f"already alerted outside the IaC ({ext}, from your answer)",
                         }
                     )
                     continue
                 if envs is not None and res.get("env") and res["env"] not in envs:
-                    skipped.append({"resource": res["label"], "alarm": alarm["id"], "why": f"environment {res['env']} is dashboards-only"})
+                    skipped.append(
+                        {
+                            "resource": res["label"],
+                            "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
+                            "why": f"environment {res['env']} is dashboards-only",
+                        }
+                    )
                     continue
                 value, why, review = self.threshold(res, alarm)
                 if value is None:
@@ -349,25 +394,37 @@ class Designer:
                         {
                             "resource": res["label"],
                             "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
                             "why": "behind an API whose journey SLO alerts already catch this as user-facing errors or latency",
                         }
                     )
                     continue
                 if alarm.get("superseded_by_slo") and res["label"] in self.slo_resources():
                     skipped.append(
-                        {"resource": res["label"], "alarm": alarm["id"], "why": "covered by the journey SLO alerts on this entry point"}
+                        {
+                            "resource": res["label"],
+                            "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
+                            "why": "covered by the journey SLO alerts on this entry point",
+                        }
                     )
                     continue
                 if self.criticality == "low" and severity == "page" and alarm.get("class") != "symptom" and not alarm.get("imminent"):
                     severity = "ticket"
                 severity = self.route(severity, alarm.get("signal", "errors"))
                 period, evals, dta = self.windows(alarm, res)
+                named = f"{self.kind_title(res['kind'])} {res['label']}" if res["label"] in shared else res["label"]
+                if same_kind[(res["kind"], res["label"])] > 1 and res.get("unit"):
+                    named += f" [{res['unit']}]"  # the same name in two Terragrunt units, for example one per region
                 alerts.append(
                     {
                         "id": f"{_slug(res['label'])}-{alarm['id'].replace('_', '-')}",
-                        "title": alarm["title"].format(resource=res["label"]),
+                        "title": alarm["title"].format(resource=named),
                         "resource": res["label"],
                         "resource_id": res["id"],
+                        "unit": res.get("unit"),
                         "retire_external": ext if ext and self.external_mode == "replace" else None,
                         "kind": res["kind"],
                         "type": alarm.get("type", "metric"),
@@ -395,8 +452,28 @@ class Designer:
                     }
                 )
 
+        order = [g["id"] for g in self.display.get("groups") or []]
+        dashboards.sort(key=lambda d: (order.index(d["group"]) if d["group"] in order else len(order), d["kind"], d["resource"]))
+        # Ids name the CloudWatch alarm and key the user's overrides, so they change only where two would collide.
+        taken: dict[str, int] = {}
+        for a in alerts:
+            taken[a["id"]] = taken.get(a["id"], 0) + 1
+        for a in alerts:
+            if taken[a["id"]] > 1:
+                base = _slug(a["resource"])
+                a["id"] = f"{base}-{a['kind'].replace('_', '-')}{a['id'][len(base) :]}"
+        seen_ids: dict[str, int] = {}
+        for a in alerts:  # same kind and label twice: name the unit (Terragrunt) or number them
+            seen_ids[a["id"]] = seen_ids.get(a["id"], 0) + 1
+            if seen_ids[a["id"]] > 1:
+                a["id"] = f"{a['id']}-{_slug(a['unit']) if a.get('unit') else seen_ids[a['id']]}"
         alerts.extend(self.slo_alerts())
         alerts = self.apply_overrides(alerts)
+        if len(self.inv.get("regions") or []) > 1:
+            self.notes.append(
+                f"The input spans {len(self.inv['regions'])} regions ({', '.join(self.inv['regions'])}). Dashboards and alarms are "
+                f"built for {self.inv['regions'][0]} only; run gaugeloom once per region for the others."
+            )
         if not self.inv.get("regions"):
             self.notes.append(
                 "The IaC does not pin a region (normal for CloudFormation and CDK). YACE and the standalone dashboard use us-east-1 until you pass --region or edit prometheus/yace.yaml; the CloudWatch stack uses the region you deploy it to."
@@ -422,6 +499,12 @@ class Designer:
             "dropped_for_budget": dropped,
             "skipped": skipped,
             "dashboards": dashboards,
+            "groups": [{k: g.get(k, "") for k in ("id", "title", "sub")} for g in self.display.get("groups") or []],
+            "existing_dashboards": [
+                {"name": d.get("name"), "id": d.get("id"), "widgets": d.get("widgets") or []}
+                for d in (self.inv.get("observability") or {}).get("dashboards") or []
+            ],
+            "coverage": self.coverage(dashboards),
             "tier2": t2,
             "params": self.params,
             "risks": self.risks(),
@@ -439,8 +522,75 @@ class Designer:
                 "external_mode": self.external_mode,
             },
         }
+        result["naming"] = conventions.naming(self.inv, result["stack"])
+        result["layout"] = (self.inv.get("source") or {}).get("layout")
+        result["units"] = (self.inv.get("source") or {}).get("units") or []
         result["improvements"] = improve.build(self, result)
         return result
+
+    # ---- display, coverage and existing dashboards ----
+
+    @property
+    def display(self) -> dict:
+        return self.mmap.get("display") or {}
+
+    def kind_title(self, kind: str) -> str:
+        return (self.display.get("titles") or {}).get(kind) or kind.replace("_", " ")
+
+    def kind_group(self, kind: str) -> dict:
+        for g in self.display.get("groups") or []:
+            if kind in g.get("kinds", []):
+                return g
+        return {"id": "other", "title": "Other", "sub": ""}
+
+    def on_existing_dashboard(self, namespace: str, metric: str, dims: dict, name: str | None = None) -> dict | None:
+        """The existing dashboard widget that already graphs this metric for this resource, if any.
+
+        A series matches when namespace and metric are equal and every dimension both sides name has
+        the same value (at least one must overlap). A SEARCH() series matches when its search text
+        names the resource or one of its known dimension values.
+        """
+        known = {k: d["value"] for k, d in dims.items() if d.get("value") and not d.get("param")}
+        needles = [str(v) for k, v in known.items() if k not in ("Role", "Rule", "Region", "Stage")] + ([name] if name else [])
+        if not known and not name:
+            return None
+        for dash in (self.inv.get("observability") or {}).get("dashboards") or []:
+            for w in dash.get("widgets") or []:
+                for sr in w.get("series") or []:
+                    if sr.get("namespace") != namespace or sr.get("metric") != metric:
+                        continue
+                    if sr.get("search"):
+                        text = str(sr.get("search_text") or "")
+                        hit = any(n in text for n in needles)
+                    else:
+                        shared = set(sr.get("dims") or {}) & set(known)
+                        hit = bool(shared) and all(str(sr["dims"][k]) == str(known[k]) for k in shared)
+                    if hit:
+                        return {"dashboard": dash.get("name") or dash.get("id"), "widget": w.get("title") or ""}
+        return None
+
+    def coverage(self, dashboards: list[dict]) -> dict:
+        """What the inventory read and what the design watches, so a reader sees nothing was skipped silently."""
+        watched = {d["resource_id"] for d in dashboards}
+        not_monitored = self.mmap.get("not_monitored") or {}
+        monitored, left_out = [], []
+        for res in self.inv["resources"]:
+            entry = {"resource": res["label"], "kind": res["kind"], "title": self.kind_title(res["kind"])}
+            if res["id"] in watched:
+                monitored.append(entry)
+                continue
+            spec = self.mmap["kinds"].get(res["kind"])
+            if spec:
+                why = spec.get("skip_reason") or "left out by its conditions in the metric map"
+            else:
+                why = not_monitored.get(res["kind"]) or "no entry in the metric map yet"
+            left_out.append({**entry, "why": why})
+        return {
+            "read": dict(self.inv.get("read") or {}),
+            "monitored": monitored,
+            "left_out": left_out,
+            "unsupported": [{"id": u["id"], "type": u["source_type"]} for u in self.inv.get("unsupported") or []],
+        }
 
     # ---- where dashboards live, and the user's edits ----
 
@@ -539,6 +689,7 @@ class Designer:
                 {
                     "name": j.get("name") or res["label"],
                     "resource": res["label"],
+                    "resource_id": res["id"],
                     "kind": res["kind"],
                     "namespace": spec["namespace"],
                     "dims": self.dims(res, spec),
@@ -564,6 +715,7 @@ class Designer:
                         "id": f"{_slug(j['resource'])}-slo-burn-{'fast' if br['severity'] == 'page' else 'slow'}",
                         "title": f"{j['name']}: error budget burning {br['factor']}x too fast",
                         "resource": j["resource"],
+                        "resource_id": j["resource_id"],
                         "kind": j["kind"],
                         "type": "slo_burn",
                         "namespace": j["namespace"],
@@ -595,6 +747,7 @@ class Designer:
                         "id": f"{_slug(j['resource'])}-slo-latency",
                         "title": f"{j['name']}: p99 latency above {j['latency_p99_ms']} ms",
                         "resource": j["resource"],
+                        "resource_id": j["resource_id"],
                         "kind": j["kind"],
                         "type": "metric",
                         "namespace": j["namespace"],

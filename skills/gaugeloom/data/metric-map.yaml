@@ -17,7 +17,13 @@
 #   aws_recommended        true when the alarm follows the CloudWatch recommended-alarms page
 #   reason / action        why it exists and what the responder does first
 #
-# Dimension sources: name | stage | cluster | lb_of_tg | static:<value> | param:<hint>
+# Dimension sources: name | stage | cluster | lb_of_tg | region | static:<value> | param:<hint>
+#   | prop:<key>:<hint> (an inventory prop when known, such as an ID a state has; a parameter otherwise)
+#
+# skip_reason            shown in the coverage panel when applies_when leaves a resource out
+# not_monitored          kinds the inventory reads but no entry watches, with the reason
+# display                group and title of each kind in the preview and the dashboard, in
+#                        request order: edge first, data and network last
 
 sources:
   recommended: &REC https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
@@ -34,6 +40,12 @@ sources:
   eventbridge: &EVENTS https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
   stepfunctions: &SFN https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cw-metrics.html
   sns: &SNS https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
+  aurora: &AURORA https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.AuroraMonitoring.Metrics.html
+  aurora_dimensions: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/dimensions.html
+  waf: &WAF https://docs.aws.amazon.com/waf/latest/developerguide/waf-metrics.html
+  nat: &NAT https://docs.aws.amazon.com/vpc/latest/userguide/metrics-dimensions-nat-gateway.html
+  acm: &ACM https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-metrics.html
+  eks_container_insights: &EKSCI https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Container-Insights-metrics-EKS.html
   yace: https://github.com/prometheus-community/yet-another-cloudwatch-exporter
 
 yace:
@@ -284,6 +296,7 @@ kinds:
     dimensions: {DBInstanceIdentifier: name}
     source: *RDS
     applies_when: "not cluster_member"
+    skip_reason: "Aurora cluster instance: watched through its cluster (writer metrics by role)."
     dashboard:
       - {metric: CPUUtilization, stat: Average, unit: Percent, signal: saturation}
       - {metric: DatabaseConnections, stat: Average, signal: traffic}
@@ -381,10 +394,32 @@ kinds:
   rds_cluster:
     namespace: AWS/RDS
     dimensions: {DBClusterIdentifier: name, Role: "static:WRITER"}
-    source: *RDS
+    source: *AURORA
+    verified_note: "DBClusterIdentifier with Role aggregates instance metrics by role (Aurora dimensions page, checked 2026-12-07); CPUUtilization, DatabaseConnections and FreeableMemory are Aurora instance-level metrics."
     dashboard:
       - {metric: EngineUptime, stat: Average, signal: errors}
+      - {metric: DatabaseConnections, stat: Average, signal: traffic}
+      - {metric: CPUUtilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: FreeableMemory, stat: Average, unit: Bytes, signal: saturation}
     alarms:
+      - id: writer_cpu_high
+        title: "{resource}: writer CPU saturated"
+        metric: CPUUtilization
+        stat: Average
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 90, why: "AWS recommended 90% sustained for 5 minutes (RDS CPUUtilization)"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "The recommended-alarms page sets 90% on DBInstanceIdentifier; here it is the writer role of the cluster, so the alarm follows a failover."
+        reason: "Sustained high CPU on the writer slows every write and most reads."
+        action: "Use Performance Insights to find the top SQL on the writer; scale the instance class if the load is legitimate."
+        source: *REC
       - id: writer_down
         title: "{resource}: writer restarting or failing over"
         metric: EngineUptime
@@ -402,6 +437,139 @@ kinds:
         aws_recommended: true
         reason: "No writer means every write fails."
         action: "Check the cluster events for a failover; confirm the app reconnected to the new writer endpoint."
+        source: *REC
+
+  eks_cluster:
+    namespace: ContainerInsights
+    dimensions: {ClusterName: name}
+    applies_when: "container_insights"
+    skip_reason: "Needs Container Insights (EKS add-on amazon-cloudwatch-observability); without it CloudWatch has no node or pod metrics for the cluster."
+    source: *EKSCI
+    dashboard:
+      - {metric: cluster_node_count, stat: Average, signal: saturation}
+      - {metric: cluster_failed_node_count, stat: Maximum, signal: errors}
+      - {metric: node_cpu_utilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: node_memory_utilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: node_filesystem_utilization, stat: Maximum, unit: Percent, signal: saturation}
+      - {metric: pod_cpu_utilization, stat: Average, unit: Percent, signal: saturation}
+    alarms:
+      - id: failed_nodes
+        title: "{resource}: worker nodes failing"
+        metric: cluster_failed_node_count
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: static, value: 1, why: "a node with a failing condition for 5 minutes"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "cluster_failed_node_count and its ClusterName dimension come from the Container Insights EKS metrics page; the recommended-alarms page has no entry for it."
+        reason: "A failed node takes its pods with it; the cluster runs with less capacity until it is replaced."
+        action: "kubectl describe node to read the failing condition (memory, disk or PID pressure, not ready); cordon and replace the node if it does not recover."
+      - id: node_cpu_high
+        title: "{resource}: node CPU saturated"
+        metric: node_cpu_utilization
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 5 minutes"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Busy nodes slow every pod on them and leave no room to schedule more."
+        action: "Find the busiest pods (kubectl top); scale the node group or move to larger instances."
+        source: *REC
+      - id: node_memory_high
+        title: "{resource}: node memory saturated"
+        metric: node_memory_utilization
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 5 minutes"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Nodes near their memory limit start evicting pods."
+        action: "Check pod memory requests against use; scale out pods or nodes."
+        source: *REC
+
+  waf_web_acl:
+    namespace: AWS/WAFV2
+    dimensions:
+      WebACL: "prop:metric_name:the web ACL's visibility_config metric name"
+      Region: region
+      Rule: "static:ALL"
+    applies_when: "scope == 'REGIONAL'"
+    skip_reason: "CloudFront web ACL: its metrics are in us-east-1 without a Region dimension, and gaugeloom designs one region per run."
+    source: *WAF
+    verified_note: "WebACL is the web ACL's metric name, not its resource name; Region is required except for CloudFront; Rule=ALL covers every rule. Sum is the only valid statistic."
+    dashboard:
+      - {metric: AllowedRequests, stat: Sum, signal: traffic}
+      - {metric: BlockedRequests, stat: Sum, signal: errors}
+
+  acm_certificate:
+    namespace: AWS/CertificateManager
+    dimensions: {CertificateArn: "prop:arn:the certificate ARN"}
+    source: *ACM
+    dashboard:
+      - {metric: DaysToExpiry, stat: Minimum, signal: saturation}
+    alarms:
+      - id: expiring
+        title: "{resource}: certificate expires soon"
+        metric: DaysToExpiry
+        stat: Minimum
+        period: 86400
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: LessThanOrEqualToThreshold
+        threshold: {rule: static, value: 44, why: "AWS recommended: 44 days leaves time to act if automatic renewal fails"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "An expired certificate breaks HTTPS for every user at once."
+        action: "Check the renewal status in ACM: for DNS validation confirm the validation CNAME record still exists; re-import an imported certificate."
+        source: *REC
+
+  nat_gateway:
+    namespace: AWS/NATGateway
+    dimensions: {NatGatewayId: "prop:nat_id:the NAT gateway ID, e.g. nat-0123456789abcdef0"}
+    source: *NAT
+    dashboard:
+      - {metric: ActiveConnectionCount, stat: Maximum, signal: traffic}
+      - {metric: BytesOutToDestination, stat: Sum, unit: Bytes, signal: traffic}
+      - {metric: ErrorPortAllocation, stat: Sum, signal: errors}
+      - {metric: PacketsDropCount, stat: Sum, signal: errors}
+    alarms:
+      - id: port_allocation_errors
+        title: "{resource}: cannot open new connections"
+        metric: ErrorPortAllocation
+        stat: Sum
+        period: 60
+        evaluation_periods: 15
+        datapoints_to_alarm: 15
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0, why: "AWS recommended: any port allocation error for 15 minutes"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: true
+        reason: "Outbound connections from private subnets fail when the NAT gateway runs out of ports to one destination."
+        action: "Find the destination that takes most connections (VPC flow logs); reuse connections, or add IP addresses to the NAT gateway."
         source: *REC
 
   load_balancer:
@@ -877,6 +1045,58 @@ kinds:
 
 # Plain-language description of every mapped metric, for metrics-and-alerts.md and the
 # dashboard preview. Keyed "<namespace> <metric>"; check.py fails when one is missing.
+not_monitored:
+  eks_node_group: "Watched through its cluster's Container Insights node metrics."
+  rds_global_cluster: "Global database metrics (replication lag, data transfer) are published only by the secondary cluster, in the other region. Run gaugeloom on that region's plan."
+  route53_health_check: "HealthCheckStatus is published only in us-east-1 and gaugeloom designs one region per run. Alarm it in us-east-1 for now: AWS recommends Average below 1 for 3 of 3 minutes."
+  apigw_stage: "Watched through its API (the Stage dimension)."
+  ecs_cluster: "Watched through its services."
+  scalable_target: "Scaling settings, no metrics of its own."
+  schedule: "EventBridge Scheduler metrics are not in the map yet."
+  autoscaling_group: "Watched through its instances or target group."
+  network_load_balancer: "Network Load Balancer metrics are not in the map yet."
+  prometheus_workspace: "Observability tooling, not a workload."
+  grafana_workspace: "Observability tooling, not a workload."
+
+display:
+  groups:
+    - {id: edge, title: "Edge", sub: "what users reach first", kinds: [apigw_rest_api, apigw_v2_api, apigw_stage, waf_web_acl, acm_certificate, route53_health_check]}
+    - {id: traffic, title: "Load balancing", sub: "", kinds: [load_balancer, network_load_balancer, target_group]}
+    - {id: compute, title: "Compute", sub: "where the code runs", kinds: [eks_cluster, eks_node_group, ecs_service, ecs_cluster, lambda_function, ec2_instance, autoscaling_group, scalable_target]}
+    - {id: data, title: "Data", sub: "", kinds: [rds_cluster, rds_instance, rds_global_cluster, dynamodb_table]}
+    - {id: messaging, title: "Messaging and workflows", sub: "", kinds: [sqs_queue, sns_topic, event_rule, schedule, state_machine]}
+    - {id: network, title: "Network", sub: "", kinds: [nat_gateway]}
+  titles:
+    apigw_rest_api: "API Gateway REST API"
+    apigw_v2_api: "API Gateway HTTP API"
+    apigw_stage: "API Gateway stage"
+    waf_web_acl: "WAF web ACL"
+    acm_certificate: "ACM certificate"
+    route53_health_check: "Route 53 health check"
+    load_balancer: "Application Load Balancer"
+    network_load_balancer: "Network Load Balancer"
+    target_group: "Target group"
+    eks_cluster: "EKS cluster"
+    eks_node_group: "EKS node group"
+    ecs_service: "ECS service"
+    ecs_cluster: "ECS cluster"
+    lambda_function: "Lambda function"
+    ec2_instance: "EC2 instance"
+    autoscaling_group: "Auto Scaling group"
+    scalable_target: "Scaling target"
+    rds_cluster: "Aurora cluster"
+    rds_instance: "RDS instance"
+    rds_global_cluster: "Aurora global database"
+    dynamodb_table: "DynamoDB table"
+    sqs_queue: "SQS queue"
+    sns_topic: "SNS topic"
+    event_rule: "EventBridge rule"
+    schedule: "EventBridge schedule"
+    state_machine: "Step Functions state machine"
+    nat_gateway: "NAT gateway"
+    prometheus_workspace: "Managed Prometheus workspace"
+    grafana_workspace: "Managed Grafana workspace"
+
 about:
   "AWS/Lambda Invocations": "Times the function code ran, successful or not. Traffic into the function."
   "AWS/Lambda Errors": "Invocations that ended in a function error (unhandled exception, timeout, out of memory)."
@@ -902,6 +1122,19 @@ about:
   "AWS/RDS WriteLatency": "Average time per disk write, in seconds."
   "AWS/RDS ReplicaLag": "How far a read replica is behind its source, in seconds. Data lost if the source fails now."
   "AWS/RDS EngineUptime": "Seconds the database engine has been running; it drops to zero or goes missing when the writer is down."
+  "ContainerInsights cluster_node_count": "Worker nodes in the cluster."
+  "ContainerInsights cluster_failed_node_count": "Worker nodes with a failing condition (memory, disk or PID pressure, not ready)."
+  "ContainerInsights node_cpu_utilization": "Share of node CPU in use across the cluster, in percent."
+  "ContainerInsights node_memory_utilization": "Share of node memory in use across the cluster, in percent."
+  "ContainerInsights node_filesystem_utilization": "Share of node disk in use, in percent; full disks make Kubernetes evict pods."
+  "ContainerInsights pod_cpu_utilization": "CPU the pods use, as a percent of node capacity."
+  "AWS/WAFV2 AllowedRequests": "Web requests the web ACL let through."
+  "AWS/WAFV2 BlockedRequests": "Web requests the web ACL blocked. A jump is an attack, or a rule now blocking real users."
+  "AWS/CertificateManager DaysToExpiry": "Days until the certificate expires. ACM renews DNS-validated certificates from 60 days before expiry."
+  "AWS/NATGateway ActiveConnectionCount": "Concurrent TCP connections through the NAT gateway."
+  "AWS/NATGateway BytesOutToDestination": "Bytes sent from the VPC to the internet through the NAT gateway; this is what NAT data processing bills."
+  "AWS/NATGateway ErrorPortAllocation": "Times the NAT gateway could not allocate a source port: new outbound connections failed."
+  "AWS/NATGateway PacketsDropCount": "Packets the NAT gateway dropped."
   "AWS/ApplicationELB RequestCount": "Requests the load balancer handled. Traffic."
   "AWS/ApplicationELB HTTPCode_Target_5XX_Count": "HTTP 5xx responses returned by the targets (your application)."
   "AWS/ApplicationELB HTTPCode_ELB_5XX_Count": "HTTP 5xx responses generated by the load balancer itself (no healthy target, timeouts)."

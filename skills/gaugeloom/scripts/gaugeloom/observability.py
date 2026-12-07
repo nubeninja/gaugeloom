@@ -161,6 +161,97 @@ def tf_containers(value: Any) -> list[dict]:
     return [c for c in value if isinstance(c, dict)] if isinstance(value, list) else []
 
 
+_SEARCH = re.compile(r"SEARCH\(\s*'\{([^,}]+)[^}]*\}([^']*)'")
+_METRIC_NAME = re.compile(r'MetricName\s*=\s*"([^"]+)"')
+
+
+def dashboard_widgets(body: Any) -> list[dict]:
+    """The metric widgets of an existing dashboard body: title, region and the metrics they graph.
+
+    Reads the JSON a CloudWatch dashboard stores (a string in a plan or state, or a template value).
+    Handles the "." and "..." shorthand of the metrics array and SEARCH() expressions. A body that
+    is not known yet (computed at apply) gives an empty list.
+    """
+    if isinstance(body, str) and body.startswith("<unresolved:sub:") and body.endswith(">"):
+        body = body[len("<unresolved:sub:") : -1]  # Fn::Sub with a pseudo parameter left in; the JSON still parses
+    if isinstance(body, str):
+        try:
+            body = json.loads(body)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(body, dict):
+        return []
+    out = []
+    for w in body.get("widgets") or []:
+        if not isinstance(w, dict):
+            continue
+        p = w.get("properties") or {}
+        if w.get("type") == "text":
+            first = next((ln.strip("# ").strip() for ln in str(p.get("markdown", "")).splitlines() if ln.strip()), "")
+            if first:
+                out.append({"type": "text", "title": first[:160]})
+            continue
+        if w.get("type") != "metric":
+            continue
+        series, prev = [], []
+        for row in p.get("metrics") or []:
+            if not isinstance(row, list):
+                continue
+            opts = row[-1] if row and isinstance(row[-1], dict) else {}
+            vals = [x for x in row if not isinstance(x, dict)]
+            if not vals:
+                for ns, metric in _search_metrics(str(opts.get("expression", ""))):
+                    series.append(
+                        {
+                            "namespace": ns,
+                            "metric": metric,
+                            "dims": {},
+                            "label": opts.get("label"),
+                            "search": True,
+                            "search_text": str(opts.get("expression", ""))[:300],
+                        }
+                    )
+                continue
+            if vals[0] == "...":
+                rest = vals[1:]
+                vals = prev[: max(0, len(prev) - len(rest))] + rest
+            vals = [prev[i] if v == "." and i < len(prev) else v for i, v in enumerate(vals)]
+            prev = vals
+            if len(vals) < 2:
+                continue
+            dims = {str(k): str(v) for k, v in zip(vals[2::2], vals[3::2], strict=False)}
+            series.append(
+                {
+                    "namespace": str(vals[0]),
+                    "metric": str(vals[1]),
+                    "dims": dims,
+                    "label": opts.get("label"),
+                    "region": opts.get("region"),
+                    "stat": opts.get("stat") or p.get("stat"),
+                }
+            )
+        out.append(
+            {
+                "type": "metric",
+                "title": p.get("title") or "",
+                "region": p.get("region"),
+                "view": p.get("view") or "timeSeries",
+                "stat": p.get("stat"),
+                "width": w.get("width"),
+                "series": series,
+            }
+        )
+    return out
+
+
+def _search_metrics(expr: str) -> list[tuple[str, str]]:
+    found = []
+    for m in _SEARCH.finditer(expr):
+        for name in _METRIC_NAME.findall(m.group(2)):
+            found.append((m.group(1).strip(), name))
+    return found
+
+
 def has_existing(inv: dict) -> bool:
     """True when the IaC shows that someone already watches this stack."""
     obs = inv.get("observability") or empty()

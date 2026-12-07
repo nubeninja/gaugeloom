@@ -94,7 +94,7 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-orders-api (apigw rest api)"
+        "markdown": "### API Gateway REST API: prod-orders-api"
       }
     },
     {
@@ -204,185 +204,7 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-orders (dynamodb table)"
-      }
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-orders: traffic",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/DynamoDB",
-            "ConsumedReadCapacityUnits",
-            "TableName",
-            "prod-orders",
-            {
-              "stat": "Sum"
-            }
-          ],
-          [
-            "AWS/DynamoDB",
-            "ConsumedWriteCapacityUnits",
-            "TableName",
-            "prod-orders",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-orders: errors",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            {
-              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SystemErrors\" TableName=\"prod-orders\"', 'Sum', 60)",
-              "id": "s0",
-              "label": "SystemErrors"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 8,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-orders: latency",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            {
-              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SuccessfulRequestLatency\" TableName=\"prod-orders\"', 'Average', 60)",
-              "id": "s0",
-              "label": "SuccessfulRequestLatency"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 16,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-orders: saturation",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/DynamoDB",
-            "ReadThrottleEvents",
-            "TableName",
-            "prod-orders",
-            {
-              "stat": "Sum"
-            }
-          ],
-          [
-            "AWS/DynamoDB",
-            "WriteThrottleEvents",
-            "TableName",
-            "prod-orders",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 21,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "text",
-      "x": 0,
-      "y": 27,
-      "width": 24,
-      "height": 1,
-      "properties": {
-        "markdown": "### prod-nightly-report (event rule)"
-      }
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-nightly-report: traffic",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/Events",
-            "Invocations",
-            "RuleName",
-            "prod-nightly-report",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 28,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-nightly-report: errors",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/Events",
-            "FailedInvocations",
-            "RuleName",
-            "prod-nightly-report",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 8,
-      "y": 28,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "text",
-      "x": 0,
-      "y": 34,
-      "width": 24,
-      "height": 1,
-      "properties": {
-        "markdown": "### prod-create-order (lambda function)"
+        "markdown": "### Lambda function: prod-create-order"
       }
     },
     {
@@ -405,7 +227,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 35,
+      "y": 15,
       "width": 8,
       "height": 6
     },
@@ -429,7 +251,7 @@
         "period": 60
       },
       "x": 8,
-      "y": 35,
+      "y": 15,
       "width": 8,
       "height": 6
     },
@@ -453,7 +275,7 @@
         "period": 60
       },
       "x": 16,
-      "y": 35,
+      "y": 15,
       "width": 8,
       "height": 6
     },
@@ -486,18 +308,18 @@
         "period": 60
       },
       "x": 0,
-      "y": 41,
+      "y": 21,
       "width": 8,
       "height": 6
     },
     {
       "type": "text",
       "x": 0,
-      "y": 47,
+      "y": 27,
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-fulfil-order (lambda function)"
+        "markdown": "### Lambda function: prod-fulfil-order"
       }
     },
     {
@@ -520,7 +342,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 48,
+      "y": 28,
       "width": 8,
       "height": 6
     },
@@ -544,7 +366,7 @@
         "period": 60
       },
       "x": 8,
-      "y": 48,
+      "y": 28,
       "width": 8,
       "height": 6
     },
@@ -568,7 +390,7 @@
         "period": 60
       },
       "x": 16,
-      "y": 48,
+      "y": 28,
       "width": 8,
       "height": 6
     },
@@ -601,18 +423,18 @@
         "period": 60
       },
       "x": 0,
-      "y": 54,
+      "y": 34,
       "width": 8,
       "height": 6
     },
     {
       "type": "text",
       "x": 0,
-      "y": 60,
+      "y": 40,
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-get-order (lambda function)"
+        "markdown": "### Lambda function: prod-get-order"
       }
     },
     {
@@ -635,7 +457,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 61,
+      "y": 41,
       "width": 8,
       "height": 6
     },
@@ -659,7 +481,7 @@
         "period": 60
       },
       "x": 8,
-      "y": 61,
+      "y": 41,
       "width": 8,
       "height": 6
     },
@@ -683,7 +505,7 @@
         "period": 60
       },
       "x": 16,
-      "y": 61,
+      "y": 41,
       "width": 8,
       "height": 6
     },
@@ -716,18 +538,18 @@
         "period": 60
       },
       "x": 0,
-      "y": 67,
+      "y": 47,
       "width": 8,
       "height": 6
     },
     {
       "type": "text",
       "x": 0,
-      "y": 73,
+      "y": 53,
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-nightly-report (lambda function)"
+        "markdown": "### Lambda function: prod-nightly-report"
       }
     },
     {
@@ -750,7 +572,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 74,
+      "y": 54,
       "width": 8,
       "height": 6
     },
@@ -783,7 +605,7 @@
         "period": 60
       },
       "x": 8,
-      "y": 74,
+      "y": 54,
       "width": 8,
       "height": 6
     },
@@ -807,7 +629,7 @@
         "period": 60
       },
       "x": 16,
-      "y": 74,
+      "y": 54,
       "width": 8,
       "height": 6
     },
@@ -840,6 +662,184 @@
         "period": 60
       },
       "x": 0,
+      "y": 60,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 66,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### DynamoDB table: prod-orders"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/DynamoDB",
+            "ConsumedReadCapacityUnits",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/DynamoDB",
+            "ConsumedWriteCapacityUnits",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 67,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SystemErrors\" TableName=\"prod-orders\"', 'Sum', 60)",
+              "id": "s0",
+              "label": "SystemErrors"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 67,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"SuccessfulRequestLatency\" TableName=\"prod-orders\"', 'Average', 60)",
+              "id": "s0",
+              "label": "SuccessfulRequestLatency"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 67,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-orders: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/DynamoDB",
+            "ReadThrottleEvents",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/DynamoDB",
+            "WriteThrottleEvents",
+            "TableName",
+            "prod-orders",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 73,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 79,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### EventBridge rule: prod-nightly-report"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Events",
+            "Invocations",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 80,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Events",
+            "FailedInvocations",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
       "y": 80,
       "width": 8,
       "height": 6
@@ -851,7 +851,7 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-alerts (sns topic)"
+        "markdown": "### SNS topic: prod-alerts"
       }
     },
     {
@@ -885,7 +885,7 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-orders-dlq (sqs queue)"
+        "markdown": "### SQS queue: prod-orders-dlq"
       }
     },
     {
@@ -976,7 +976,7 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-orders-queue (sqs queue)"
+        "markdown": "### SQS queue: prod-orders-queue"
       }
     },
     {

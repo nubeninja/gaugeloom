@@ -1,11 +1,22 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "gaugeloom-solo",
-  "owner": { "name": "Parth Mewada" },
+  "description": "The gaugeloom plugin: AWS observability (alerts, dashboards, SLOs) designed from your infrastructure as code.",
+  "owner": {
+    "name": "Parth Mewada",
+    "url": "https://github.com/pmewada-nubeninja"
+  },
   "plugins": [
     {
       "name": "gaugeloom",
       "source": "./",
-      "description": "IaC-driven observability design for AWS: dashboards, alerts and metric choices."
+      "description": "IaC-driven observability design for AWS: dashboards, alerts and metric choices.",
+      "category": "devops",
+      "tags": [
+        "observability",
+        "aws",
+        "sre"
+      ]
     }
   ]
 }

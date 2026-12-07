@@ -1,0 +1,18 @@
+# Categories for GitHub's generated release notes (the PR list under the CHANGELOG section).
+changelog:
+  exclude:
+    labels: [skip-changelog]
+    authors: [dependabot]
+  categories:
+    - title: New resource types and inputs
+      labels: [resource-type, input-format]
+    - title: Features
+      labels: [enhancement, feature]
+    - title: Fixes
+      labels: [bug, fix]
+    - title: Metric map corrections
+      labels: [metric-map]
+    - title: Documentation
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]

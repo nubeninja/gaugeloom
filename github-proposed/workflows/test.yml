@@ -1,0 +1,116 @@
+# CI: tests on every supported Python, lint, offline checks of the shipped examples,
+# and validation of the plugin, marketplace, skill and slash commands.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - run: ruff check skills tests tools
+      - run: ruff format --check skills tests tools
+
+  test:
+    name: tests (py${{ matrix.python }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.12"
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - run: python -m pytest
+      - name: Serverless example passes the offline checks
+        run: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/serverless-api
+      - name: Terraform example (existing observability, IaC patch) passes the offline checks
+        run: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/three-tier-terraform
+
+  plugin:
+    name: plugin, skill and commands
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Repo rules (versions in sync, frontmatter, file limits, engine paths)
+        run: python tools/validate_plugin.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install the Claude Code CLI (version and hashes pinned in the lockfile)
+        run: npm ci --prefix tools/claude-cli --no-audit --no-fund
+      - name: Marketplace manifest (strict)
+        run: tools/claude-cli/node_modules/.bin/claude plugin validate .claude-plugin/marketplace.json --strict
+      # Not --strict: the repo root is also the plugin root, so the CLI warns that the
+      # contributor CLAUDE.md is not shipped as context. That is intended. Errors still fail.
+      - name: Plugin, skill and commands
+        run: tools/claude-cli/node_modules/.bin/claude plugin validate .
+
+  ci-ok:
+    # One required check for branch protection, whatever the matrix becomes.
+    name: ci ok
+    if: always()
+    needs: [lint, test, plugin]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: All CI jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "a CI job ended with: $r"; exit 1; fi
+          done

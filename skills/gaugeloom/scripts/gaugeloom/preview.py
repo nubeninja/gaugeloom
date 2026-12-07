@@ -55,9 +55,10 @@ h1{font-size:22px;font-weight:700;margin:0 0 2px}.gf h1{font-weight:500;font-siz
 .row{display:grid;grid-template-columns:repeat(24,1fr);gap:12px;margin-bottom:12px}
 .w{background:var(--panel);border:1px solid var(--border);border-radius:4px;position:relative;min-width:0;display:flex;flex-direction:column}
 .gf .w{border-radius:2px}
-.wh{display:flex;justify-content:space-between;gap:8px;padding:9px 12px 4px;font-weight:700}
+.wh{display:flex;align-items:center;gap:6px;padding:9px 12px 4px;font-weight:700}
 .gf .wh{font-weight:500;padding:8px 12px 2px}
-.wh .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wh .dots{color:var(--muted);letter-spacing:2px}
+.wh .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.wh .bd{flex-shrink:0;margin-right:auto;white-space:nowrap}
+.wh .dots{color:var(--muted);letter-spacing:2px;flex-shrink:0}.wh .bd .badge:first-child{margin-left:0}
 .wb{padding:0 12px 10px;flex:1}.desc{color:var(--muted);font-size:12px;margin:0 0 4px;min-height:2.8em}
 h2{font-size:15px;font-weight:700;margin:20px 0 8px}.gf h2{font-weight:500;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:4px}
 h2 .sub{font-weight:400;margin-left:6px}
@@ -85,6 +86,15 @@ table{border-collapse:collapse;width:100%;background:var(--panel);font-size:12.5
 th,td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}th{background:var(--bg)}
 details{margin-top:18px}summary{cursor:pointer;font-weight:700}
 #exp{display:none;margin-top:10px}#exp textarea{width:100%;height:150px;background:var(--panel);color:var(--text);border:1px solid var(--border);font:12px monospace}
+.ln.s2{stroke:#ff7f0e}.ln.s3{stroke:#2ca02c}.ln.s4{stroke:#9467bd}.gf .ln.s2{stroke:#f2cc0c}.gf .ln.s3{stroke:#5794f2}
+.legend i.s2{background:#ff7f0e}.legend i.s3{background:#2ca02c}.legend i.s4{background:#9467bd}
+h3{font-size:13.5px;font-weight:700;margin:12px 0 6px;color:var(--text)}h3 .sub{font-weight:400;color:var(--muted);margin-left:6px}
+.badge.have{color:var(--ok);border-color:var(--ok)}.w.have{opacity:.62}
+.cov{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:2px 12px 6px;font-size:12px;color:var(--muted)}
+.cov b{display:block;font-size:22px;font-weight:400;color:var(--text)}
+.why{columns:2 320px;column-gap:24px;margin:0;padding:4px 12px 10px 28px;font-size:12px;color:var(--muted)}
+.why li{margin:2px 0;break-inside:avoid}.why .k{color:var(--text)}
+@media (max-width:760px){.cov{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.row>.w{grid-column:1/-1!important}}
 """
 
@@ -183,6 +193,34 @@ def _chart(seed: str, signal: str, alert: dict | None, label: str) -> str:
     )
 
 
+def _lines(seed: str, n: int) -> str:
+    """Up to four sample lines on one plot, for a widget that already exists in the IaC."""
+    x0, w, h = 34, 300, 100
+    base = h - 14
+    pw = w - x0
+    parts = [f'<line class="gl" x1="{x0}" x2="{w}" y1="{base * k / 4:.1f}" y2="{base * k / 4:.1f}"/>' for k in range(5)]
+    for s_i in range(max(1, min(n, 4))):
+        pts = _sample(f"{seed}-{s_i}", ("wave", "noisy", "spiky", "rising")[s_i])
+        xs = [x0 + i / (len(pts) - 1) * pw for i in range(len(pts))]
+        path = " ".join(
+            f"{'M' if i == 0 else 'L'}{x:.1f},{base - p * base * (1 - 0.18 * s_i):.1f}"
+            for i, (x, p) in enumerate(zip(xs, pts, strict=True))
+        )
+        parts.append(f'<path class="ln{f" s{s_i + 1}" if s_i else ""}" d="{path}"/>')
+    for k, t in enumerate(("-24h", "-18h", "-12h", "-6h", "now")):
+        parts.append(
+            f'<text class="ax" x="{x0 + k * pw / 4:.1f}" y="{h}" text-anchor="{"start" if k == 0 else "end" if k == 4 else "middle"}">{t}</text>'
+        )
+    return f'<svg viewBox="0 0 {w} {h + 2}" role="img" aria-label="illustrative sample trend">' + "".join(parts) + "</svg>"
+
+
+def _series_name(sr: dict) -> str:
+    if sr.get("label"):
+        return str(sr["label"])
+    dims = " ".join(f"{v}" for k, v in (sr.get("dims") or {}).items() if k not in ("Role", "Rule"))
+    return f"{sr.get('metric')}{f' ({dims})' if dims else ''}"
+
+
 def _short(alert: dict) -> str:
     t = generate._fmt_threshold(alert)
     return t.split(" ")[0] if len(t) > 7 else t
@@ -216,7 +254,8 @@ def _controls(a: dict, named: bool = False) -> str:
 def _widget(cols: int, title: str, sub: str, body: str, badge: str = "") -> str:
     return (
         f'<div class="w" style="grid-column:span {cols}"><div class="wh"><span class="t">{title}'
-        f'{f" <span class=sub>{sub}</span>" if sub else ""}{badge}</span><span class="dots" aria-hidden="true">⋮</span></div>'
+        f'{f" <span class=sub>{sub}</span>" if sub else ""}</span><span class="bd">{badge}</span>'
+        f'<span class="dots" aria-hidden="true">⋮</span></div>'
         f'<div class="wb">{body}</div><div class="tip" role="tooltip"></div></div>'
     )
 
@@ -236,8 +275,9 @@ def preview_html(design: dict, mmap: dict) -> str:
     by_res: dict[tuple[str, str], dict] = {}
     for a in design["alerts"]:
         if a.get("metric"):
-            by_res.setdefault((a["resource"], a["metric"]), a)
+            by_res.setdefault((a.get("resource_id") or a["resource"], a["metric"]), a)
     sev_counts = {s: sum(1 for a in design["alerts"] if a["severity"] == s) for s in ("page", "ticket", "digest")}
+    not_alerted = {(x.get("resource_id"), x.get("metric")): x["why"] for x in design.get("skipped") or [] if x.get("metric")}
     out = [
         "<!DOCTYPE html>",
         '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -253,7 +293,9 @@ def preview_html(design: dict, mmap: dict) -> str:
     out += [
         '<div class="wrap">',
         f"<h1>{e(design['stack'])}</h1>",
-        f'<p class="sub">Preview of the {e(PLATFORM_LABEL.get(platform, platform))} dashboard gaugeloom will generate. Not the real console.</p>',
+        f'<p class="sub">Preview of the {e(PLATFORM_LABEL.get(platform, platform))} dashboard gaugeloom will generate'
+        + (f" for {e(design['region'])}" if design.get("region") else "")
+        + ". Not the real console.</p>",
         '<div class="banner"><strong>Sample data.</strong> The lines are simulated to show each panel and where each alert fires; the '
         "thresholds are the real ones. Edit any threshold, severity or on/off, then press Export edits. "
         "Nothing is generated as code until you approve.</div>",
@@ -263,15 +305,19 @@ def preview_html(design: dict, mmap: dict) -> str:
         '<div id="exp"><p></p><textarea readonly aria-label="Exported edits"></textarea><a class="btn" download="edits.json">Download edits.json</a></div>',
     ]
 
+    cov = design.get("coverage") or {}
+    read = cov.get("read") or {}
+    in_inventory = len(cov.get("monitored") or []) + len(cov.get("left_out") or [])
+
     # Top row: status tiles and the alarm list, like the first row of a real dashboard.
     top = []
-    for label, n, cls in (
-        ("Page alerts", sev_counts["page"], "page"),
-        ("Ticket alerts", sev_counts["ticket"], ""),
-        ("Journeys with SLOs", len(design["journeys"]), ""),
-        ("Resources watched", len(design["dashboards"]), ""),
+    for label, n, cls, small in (
+        ("Page alerts", sev_counts["page"], "page", ""),
+        ("Ticket alerts", sev_counts["ticket"], "", ""),
+        ("SLO journeys", len(design["journeys"]), "", ""),
+        ("Watched", len(design["dashboards"]), "", f"of {in_inventory} resources found" if in_inventory else ""),
     ):
-        top.append(_widget(3, e(label), "", f'<div class="stat {cls}">{n}</div>'))
+        top.append(_widget(3, e(label), "", f'<div class="stat {cls}">{n}{f"<small>{e(small)}</small>" if small else ""}</div>'))
     alarm_rows = (
         "".join(f'<li><span>{e(a["title"])}</span><span class="st">OK</span></li>' for a in design["alerts"] if a["severity"] == "page")
         or '<li><span>No page alerts</span><span class="st">OK</span></li>'
@@ -282,6 +328,69 @@ def preview_html(design: dict, mmap: dict) -> str:
         + _widget(12, "Alarm status", "page alerts, sample state", f'<ul class="alarms">{alarm_rows}</ul>')
         + "</div>"
     )
+
+    # What was read, so nothing looks skipped: the counts in one row, then one line per resource left out, with why.
+    if cov:
+        left = cov.get("left_out") or []
+        unknown = sorted({u["type"] for u in cov.get("unsupported") or []})
+        quiet = read.get("wiring", 0) + read.get("no_metrics", 0) + read.get("observability", 0)
+        cells = [
+            (read.get("total", 0), "resources read from the IaC"),
+            (len(cov.get("monitored") or []), "watched on this dashboard"),
+            (len(left), "read, not watched (why below)"),
+            (len(unknown), "of a type gaugeloom does not know yet"),
+            (
+                quiet,
+                f"with nothing to watch: {read.get('wiring', 0)} wiring, {read.get('no_metrics', 0)} IAM or network, "
+                f"{read.get('observability', 0)} existing observability",
+            ),
+        ]
+        why = [f'<li><span class="k">{e(i["title"])} {e(i["resource"])}</span>: {e(i["why"])}</li>' for i in left[:16]]
+        if len(left) > 16:
+            why.append(f"<li>and {len(left) - 16} more, listed in the design report</li>")
+        if unknown:
+            why.append(
+                f'<li><span class="k">Not known yet</span>: {e(", ".join(unknown[:8]))}'
+                + (f" and {len(unknown) - 8} more" if len(unknown) > 8 else "")
+                + "</li>"
+            )
+        out.append(
+            '<div class="row">'
+            + _widget(
+                24,
+                "What gaugeloom read",
+                (design.get("region") or "") + " · every resource in the plan or state JSON",
+                '<div class="cov">'
+                + "".join(f"<div><b>{n}</b>{e(label)}</div>" for n, label in cells)
+                + "</div>"
+                + (f'<ul class="why">{"".join(why)}</ul>' if why else ""),
+            )
+            + "</div>"
+        )
+
+    # Dashboards the IaC already has: drawn first, because the design builds on them.
+    for dash in design.get("existing_dashboards") or []:
+        graphs = [x for x in dash.get("widgets") or [] if x.get("type") == "metric"]
+        if not graphs:
+            continue
+        header = next((x["title"] for x in dash.get("widgets") or [] if x.get("type") == "text"), "")
+        out.append(
+            f"<h2>Already in your IaC: CloudWatch dashboard {e(dash.get('name') or dash.get('id') or '')} "
+            f"<span class='sub'>{len(graphs)} graphs, kept as they are{f' · {e(header)}' if header else ''}</span></h2><div class='row'>"
+        )
+        for i, wdg in enumerate(graphs):
+            series = wdg.get("series") or []
+            legend = "".join(
+                f'<span><i class="{"l" if k == 0 else f"s{k + 1}"}"></i>{e(_series_name(sr))}</span>' for k, sr in enumerate(series[:4])
+            ) + (f"<span>+{len(series) - 4} more</span>" if len(series) > 4 else "")
+            region = wdg.get("region") or ""
+            body = (
+                _lines(f"{dash.get('name')}-{i}", len(series))
+                + f'<div class="legend">{legend}</div>'
+                + f'<div class="meta">{e(", ".join(sorted({sr["namespace"] for sr in series if sr.get("namespace")})))}{f" · {e(region)}" if region else ""}</div>'
+            )
+            out.append(_widget(6, e(wdg.get("title") or "untitled"), "", body, '<span class="badge have">in IaC</span>'))
+        out.append("</div>")
 
     if design["journeys"]:
         out.append("<h2>User journeys <span class='sub'>SLOs</span></h2><div class='row'>")
@@ -304,12 +413,33 @@ def preview_html(design: dict, mmap: dict) -> str:
             out.append(_widget(8, e(j["name"]), "", body, "".join(_badge(a["severity"]) for a in slo)))
         out.append("</div>")
 
+    groups = {g["id"]: g for g in design.get("groups") or []}
+    current = None
     for dash in design["dashboards"]:
-        out.append(f"<h2>{e(dash['resource'])} <span class='sub'>{e(dash['kind'].replace('_', ' '))}</span></h2><div class='row'>")
+        if dash.get("group") != current:
+            current = dash.get("group")
+            g = groups.get(current) or {"title": "Other", "sub": ""}
+            sub = f" <span class=sub>{e(g['sub'])}</span>" if g.get("sub") else ""
+            out.append(f"<h2>{e(g['title'])}{sub}</h2>")
+        title = dash.get("title") or dash["kind"].replace("_", " ")
+        out.append(f"<h3>{e(title)} <span class='sub'>{e(dash['resource'])}</span></h3><div class='row'>")
         for m in dash["metrics"]:
-            alert = by_res.get((dash["resource"], m["metric"]))
+            alert = by_res.get((dash.get("resource_id") or dash["resource"], m["metric"]))
             text = about.get(f"{dash['namespace']} {m['metric']}", "")
-            meta = f"Alert: {e(alert['title'])}. First action: {e(alert['action'])}" if alert else "Dashboard only: watched, not alerted."
+            have = m.get("existing")
+            if alert:
+                meta = f"Alert: {e(alert['title'])}. First action: {e(alert['action'])}"
+            elif (dash.get("resource_id"), m["metric"]) in not_alerted:
+                why = not_alerted[(dash.get("resource_id"), m["metric"])]
+                meta = f"No new alert: {e(why[:1].upper() + why[1:])}."
+            else:
+                meta = "Dashboard only: watched, not alerted."
+            if have and skin == "cw":
+                meta = f"Already graphed on {e(have['dashboard'])} ({e(have['widget'])}); the new dashboard does not repeat it. " + (
+                    meta if alert or meta.startswith("No new alert") else ""
+                )
+            elif have:
+                meta = f"Also on the CloudWatch dashboard {e(have['dashboard'])} ({e(have['widget'])}). " + meta
             body = (
                 f'<p class="desc">{e(text)}</p>'
                 + _chart(f"{dash['resource']}-{m['metric']}", m.get("signal", ""), alert, m["metric"])
@@ -317,7 +447,10 @@ def preview_html(design: dict, mmap: dict) -> str:
                 + f'<div class="meta">{meta}</div>'
                 + (_controls(alert) if alert else "")
             )
-            out.append(_widget(8, e(m["metric"]), f"({e(m['stat'])})", body, _badge(alert["severity"]) if alert else ""))
+            badges = (_badge(alert["severity"]) if alert else "") + ('<span class="badge have">in IaC</span>' if have else "")
+            card = _widget(8, e(m["metric"]), f"({e(m['stat'])})", body, badges)
+            dim = have and not alert and skin == "cw"
+            out.append(card.replace('<div class="w"', '<div class="w have"', 1) if dim else card)
         out.append("</div>")
 
     out.append(
@@ -343,7 +476,7 @@ def catalog_md(design: dict, mmap: dict) -> str:
     )
     alerts_by = {}
     for a in design["alerts"]:
-        alerts_by.setdefault((a["resource"], a.get("metric")), []).append(a)
+        alerts_by.setdefault((a.get("resource_id") or a["resource"], a.get("metric")), []).append(a)
     w("## Metrics on the dashboard\n")
     for dash in design["dashboards"]:
         spec = mmap["kinds"].get(dash["kind"], {})
@@ -351,7 +484,7 @@ def catalog_md(design: dict, mmap: dict) -> str:
         w("| Metric | Statistic | Signal | What it tells you | Alerted |")
         w("|---|---|---|---|---|")
         for m in dash["metrics"]:
-            al = alerts_by.get((dash["resource"], m["metric"])) or []
+            al = alerts_by.get((dash.get("resource_id") or dash["resource"], m["metric"])) or []
             flag = ", ".join(f"{a['severity']}: {_fmt(a)}" for a in al) or "no (dashboard only)"
             w(
                 f"| `{m['metric']}` | {m['stat']} | {m.get('signal', '')} | {about.get(dash['namespace'] + ' ' + m['metric'], '')} | {flag} |"

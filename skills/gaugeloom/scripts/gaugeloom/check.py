@@ -199,22 +199,43 @@ def _check_patch(out: Path, design: dict) -> list[str]:
         for sub in re.findall(r"\$\{([^}!]+)\}", json.dumps(add["Resources"])):
             if sub not in own and sub not in subvars and (ids is None or sub.split(".")[0] not in ids):
                 errors.append(f"iac-patch/cloudformation-additions.yaml: Fn::Sub variable {sub} is undefined")
-    tf = out / "iac-patch" / "gaugeloom-observability.tf"
-    if tf.exists():
+    patch_dir = out / "iac-patch"
+    tf_files = sorted(patch_dir.glob("*.tf")) if patch_dir.exists() else []
+    for tf in tf_files:
         text = tf.read_text()
+        label = f"iac-patch/{tf.name}"
         if text.count("{") != text.count("}"):
-            errors.append("iac-patch/gaugeloom-observability.tf: unbalanced braces")
+            errors.append(f"{label}: unbalanced braces")
         declared = set(re.findall(r'^resource "([a-z0-9_]+)" "([a-z0-9_]+)"', text, re.M))
         declared_addr = {f"{t}.{n}" for t, n in declared}
         for addr in sorted(set(re.findall(r"\b(aws_[a-z0-9_]+\.[a-z0-9_]+)(?:\[[^\]]*\])?\.[a-z_]+", text)) - declared_addr):
             if ids is not None and not any(i == addr or i.startswith(addr + "[") for i in ids):
-                errors.append(f"iac-patch/gaugeloom-observability.tf: references {addr}, which is not in your plan")
+                errors.append(f"{label}: references {addr}, which is not in your plan")
         variables = set(re.findall(r'^variable "([a-z0-9_]+)"', text, re.M))
         for v in sorted(set(re.findall(r"\bvar\.([a-z0-9_]+)", text)) - variables):
-            errors.append(f"iac-patch/gaugeloom-observability.tf: var.{v} is not declared")
-        tpl = out / "iac-patch" / "gaugeloom-dashboard.json.tftpl"
-        if tpl.exists():
+            errors.append(f"{label}: var.{v} is not declared")
+        for tpl in sorted(patch_dir.glob("*.tftpl")):
             passed = set(re.findall(r"^    ([A-Za-z0-9_]+) = ", text, re.M))
             for ph in sorted(set(re.findall(r"\$\{([A-Za-z0-9_]+)\}", tpl.read_text())) - passed):
-                errors.append(f"iac-patch/gaugeloom-dashboard.json.tftpl: ${{{ph}}} is not passed to templatefile")
+                errors.append(f"iac-patch/{tpl.name}: ${{{ph}}} is not passed to templatefile")
+    errors += _tool_name_leaks(out)
+    return errors
+
+
+def _tool_name_leaks(out: Path) -> list[str]:
+    """Generated IaC names resources by the user's pattern and tags them MadeUsing; the tool's name is only the tag value."""
+    errors = []
+    candidates = [
+        out / "cloudwatch" / "alarms.yaml",
+        *sorted((out / "iac-patch").glob("*.tf")),
+        out / "iac-patch" / "cloudformation-additions.yaml",
+    ]
+    for path in candidates:
+        if not path.exists():
+            continue
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if "gaugeloom" in line.lower() and not re.search(r"MadeUsing\s*=\s*\"gaugeloom\"|Value:\s*gaugeloom\s*$|^\s*#", line):
+                errors.append(
+                    f"{path.relative_to(out)}:{n}: the tool's name is in a name or identifier ({line.strip()[:60]}); use the MadeUsing tag"
+                )
     return errors

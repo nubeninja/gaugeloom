@@ -178,6 +178,87 @@
   "signals": []
  },
  "unsupported": [],
+ "read": {
+  "total": 10,
+  "wiring": 2,
+  "no_metrics": 1,
+  "observability": 0
+ },
+ "conventions_raw": {
+  "names": [
+   {
+    "name": "prod-web-alb",
+    "refs": []
+   },
+   {
+    "name": "prod-web-tg",
+    "refs": []
+   },
+   {
+    "name": "prod-cluster",
+    "refs": []
+   },
+   {
+    "name": "prod-web",
+    "refs": []
+   },
+   {
+    "name": "prod-db",
+    "refs": []
+   },
+   {
+    "name": "prod-web-alerts",
+    "refs": []
+   }
+  ],
+  "tags": [
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod",
+     "Team": "web"
+    }
+   }
+  ],
+  "default_tags": false,
+  "variables": [],
+  "var_values": {}
+ },
  "warnings": [],
  "environments": [
   "prod"

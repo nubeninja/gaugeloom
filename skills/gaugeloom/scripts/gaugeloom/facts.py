@@ -44,9 +44,17 @@ def recommend_platform(facts: dict[str, Any]) -> dict[str, Any]:
     grafana = [t for t in tools if t in GRAFANA_STACK]
     vendors = [t for t in tools if t in VENDORS]
     n = facts["resource_count"]
+    cw_dashboards = facts.get("existing_dashboards") or []
     if grafana:
         value, reason = "grafana_self_hosted", f"the IaC already runs {', '.join(grafana)}, so a Grafana you operate fits what you have."
         label = "Grafana self-hosted"
+    elif cw_dashboards:
+        # Building on what exists beats moving it: the new graphs and alarms go next to the dashboard the team uses.
+        value, label = "cloudwatch", "CloudWatch"
+        names = ", ".join(cw_dashboards[:2]) + (f" and {len(cw_dashboards) - 2} more" if len(cw_dashboards) > 2 else "")
+        reason = f"the IaC already has the CloudWatch dashboard {names}; the design adds to it instead of moving your team to a new tool."
+        if facts["has_amp"] or facts["has_eks"]:
+            reason += " Grafana Cloud is the alternative if you want Kubernetes and Prometheus metrics in one place."
     elif facts["has_amp"] or facts["has_eks"]:
         value = "grafana_cloud"
         label = "Grafana Cloud"
@@ -55,8 +63,6 @@ def recommend_platform(facts: dict[str, Any]) -> dict[str, Any]:
         value = "cloudwatch"
         label = "CloudWatch"
         reason = f"the {n} resources found are AWS-managed services that CloudWatch already has metrics for; there is nothing to host or sign up for."
-        if "dashboard" in " ".join(facts["subjects"].get("existing_obs", [])).lower():
-            reason += " The IaC already has a CloudWatch dashboard."
     notes = []
     if facts["regions_count"] > 1:
         notes.append(
@@ -94,6 +100,7 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "envs": list(inv.get("environments") or []),
         "entrypoints": eps,
         "existing_alarm_count": len(inv.get("existing_alarms") or []),
+        "existing_dashboards": [d.get("name") or d.get("id") for d in (inv.get("observability") or {}).get("dashboards") or []],
         "has_existing_observability": obs.has_existing(inv),
         "existing_tools": obs.tools(inv),
         "iac_format": (inv.get("source") or {}).get("format"),
@@ -104,7 +111,7 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "hint_services": (app_hints or {}).get("services", []),
     }
     facts["discovered"] = bool(inv["resources"])
-    facts["platform"] = recommend_platform({**facts, "subjects": {"existing_obs": obs.summary(inv)}})
+    facts["platform"] = recommend_platform(facts)
     # Names per question subject, so a question names "orders-queue", not "your queue".
     facts["subjects"] = {
         "db": [r["label"] for r in dbs],

@@ -4,16 +4,6 @@ Every metric the dashboards show and every alert the design creates, in plain la
 
 ## Metrics on the dashboard
 
-### prod-web (ecs service, `AWS/ECS`)
-
-| Metric | Statistic | Signal | What it tells you | Alerted |
-|---|---|---|---|---|
-| `CPUUtilization` | Average | saturation | CPU used by the service's tasks as a percentage of the CPU reserved for them. | ticket: 70 |
-| `MemoryUtilization` | Average | saturation | Memory used by the service's tasks as a percentage of the memory reserved for them. | ticket: 80 |
-| `LiveTaskCount` | Minimum | traffic | Tasks of the service that are running. Zero means the service is down. | page: 1 |
-
-Source: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html
-
 ### prod-web-alb (load balancer, `AWS/ApplicationELB`)
 
 | Metric | Statistic | Signal | What it tells you | Alerted |
@@ -25,6 +15,25 @@ Source: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-me
 | `RejectedConnectionCount` | Sum | saturation | Connections rejected because the load balancer hit its connection limit. | ticket: 0 |
 
 Source: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
+
+### prod-web-tg (target group, `AWS/ApplicationELB`)
+
+| Metric | Statistic | Signal | What it tells you | Alerted |
+|---|---|---|---|---|
+| `HealthyHostCount` | Minimum | saturation | Targets passing health checks in the target group. | page: 1 |
+| `UnHealthyHostCount` | Maximum | errors | Targets failing health checks in the target group. | ticket: 1 |
+
+Source: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
+
+### prod-web (ecs service, `AWS/ECS`)
+
+| Metric | Statistic | Signal | What it tells you | Alerted |
+|---|---|---|---|---|
+| `CPUUtilization` | Average | saturation | CPU used by the service's tasks as a percentage of the CPU reserved for them. | ticket: 70 |
+| `MemoryUtilization` | Average | saturation | Memory used by the service's tasks as a percentage of the memory reserved for them. | ticket: 80 |
+| `LiveTaskCount` | Minimum | traffic | Tasks of the service that are running. Zero means the service is down. | page: 1 |
+
+Source: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html
 
 ### prod-db (rds instance, `AWS/RDS`)
 
@@ -46,15 +55,6 @@ Source: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html
 | `NumberOfNotificationsFailed` | Sum | errors | Messages SNS could not deliver to a subscriber after retries. | ticket: 0 |
 
 Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
-
-### prod-web-tg (target group, `AWS/ApplicationELB`)
-
-| Metric | Statistic | Signal | What it tells you | Alerted |
-|---|---|---|---|---|
-| `HealthyHostCount` | Minimum | saturation | Targets passing health checks in the target group. | page: 1 |
-| `UnHealthyHostCount` | Maximum | errors | Targets failing health checks in the target group. | ticket: 1 |
-
-Source: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
 
 ## Alerts
 

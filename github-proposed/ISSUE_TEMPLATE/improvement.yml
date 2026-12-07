@@ -1,0 +1,25 @@
+name: Improve an existing feature
+description: An existing alert, threshold, question, command or output should work differently.
+labels: [improvement, triage]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: What should change?
+      description: The alert title, question id, command or file.
+      placeholder: "Question queue_staleness, or the 'Lambda duration near timeout' alert"
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What it does now
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What it should do, and why
+      description: For thresholds and severities, say what an on-call engineer would gain or lose.
+    validations:
+      required: true

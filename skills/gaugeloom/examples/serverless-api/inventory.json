@@ -268,6 +268,125 @@
   "signals": []
  },
  "unsupported": [],
+ "read": {
+  "total": 21,
+  "wiring": 8,
+  "no_metrics": 2,
+  "observability": 0
+ },
+ "conventions_raw": {
+  "names": [
+   {
+    "name": "prod-orders",
+    "refs": []
+   },
+   {
+    "name": "prod-orders-dlq",
+    "refs": []
+   },
+   {
+    "name": "prod-orders-queue",
+    "refs": []
+   },
+   {
+    "name": "prod-create-order",
+    "refs": []
+   },
+   {
+    "name": "prod-get-order",
+    "refs": []
+   },
+   {
+    "name": "prod-fulfil-order",
+    "refs": []
+   },
+   {
+    "name": "prod-nightly-report",
+    "refs": []
+   },
+   {
+    "name": "prod-nightly-report",
+    "refs": []
+   },
+   {
+    "name": "prod-orders-api",
+    "refs": []
+   },
+   {
+    "name": "v1",
+    "refs": []
+   },
+   {
+    "name": "prod-alerts",
+    "refs": []
+   }
+  ],
+  "tags": [
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   },
+   {
+    "refs": [],
+    "tags": {
+     "Environment": "prod"
+    }
+   }
+  ],
+  "default_tags": false,
+  "variables": [],
+  "var_values": {}
+ },
  "warnings": [],
  "environments": [
   "prod"

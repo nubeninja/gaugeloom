@@ -21,6 +21,13 @@ Improvements found: 3 (2 recommended, 1 optional).
 
 Each comes with the exact change in your IaC format in `iac-patch/changes.md`; nothing is applied until you approve it.
 
+## Coverage
+
+Read 10 resources from the IaC: 5 watched, 2 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 2 that only wire others together (routes, subscriptions, add-ons), 1 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
+
+- ECS cluster `prod-cluster`: Watched through its services.
+- Scaling target `prod-web-scaling`: Scaling settings, no metrics of its own.
+
 ## Journeys and SLOs
 
 | Journey | Entry point | Availability SLO | p99 target | Error budget (30 days) |
@@ -107,7 +114,7 @@ Metric names, dimensions and statistics were checked against AWS documentation. 
 ```bash
 # CloudWatch alarms, SNS topics and dashboard as one stack
 aws cloudformation deploy --template-file cloudwatch/alarms.yaml \
-  --stack-name prod-gaugeloom \
+  --stack-name prod-alerts \
   --parameter-overrides AlertEmail=you@example.com ProdWebAlbLoadBalancer=... ProdWebTgTargetGroup=...
 ```
 

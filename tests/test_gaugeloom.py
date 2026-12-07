@@ -1,5 +1,7 @@
 import copy
 import json
+import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -474,11 +476,11 @@ def test_iac_patch_references_resources_and_passes_checks(fmt, tmp_path):
     assert (tmp_path / "iac-patch" / "changes.md").exists()
     if fmt == "cloudformation":
         add = yaml.safe_load((tmp_path / "iac-patch" / "cloudformation-additions.yaml").read_text())
-        assert all(k.startswith("Gaugeloom") for k in add["Resources"])
+        assert all(k.startswith("Observability") for k in add["Resources"])
         assert "ProdWebAlbLoadBalancer" not in add["Parameters"]  # referenced with GetAtt instead
         assert "LoadBalancerFullName" in json.dumps(add)
     elif fmt in ("terraform", "opentofu"):
-        tf = (tmp_path / "iac-patch" / "gaugeloom-observability.tf").read_text()
+        tf = (tmp_path / "iac-patch" / "observability.tf").read_text()
         assert "aws_lb.web.arn_suffix" in tf and "aws_db_instance.main.identifier" in tf
         assert 'resource "aws_cloudwatch_composite_alarm"' in tf
     else:
@@ -493,7 +495,7 @@ def test_patch_check_catches_unknown_reference(tmp_path):
     mmap = design.load_map()
     d = design.design(inv, answers_for("three-tier"), mmap)
     generate.write_all(d, tmp_path, mmap, inventory=inv)
-    tf = tmp_path / "iac-patch" / "gaugeloom-observability.tf"
+    tf = tmp_path / "iac-patch" / "observability.tf"
     tf.write_text(tf.read_text().replace("aws_db_instance.main.identifier", "aws_db_instance.gone.identifier"))
     errors, _ = check.check_files(tmp_path, d)
     assert any("aws_db_instance.gone" in e for e in errors)
@@ -659,6 +661,11 @@ def test_platform_suggestion_follows_discovery():
     )
     assert facts.compute(inv)["platform"]["value"] == "grafana_cloud"
 
+    # A CloudWatch dashboard already in the IaC: build on it, even with EKS, and say Grafana is the alternative.
+    inv["observability"]["dashboards"].append({"id": "aws_cloudwatch_dashboard.main", "name": "ops-main", "widgets": []})
+    rec = facts.compute(inv)["platform"]
+    assert rec["value"] == "cloudwatch" and "ops-main" in rec["reason"] and "Grafana Cloud" in rec["reason"]
+
     inv = inv_for("three-tier")
     inv["observability"]["signals"].append({"type": "provider", "tool": "Grafana", "label": "Grafana", "evidence": "grafana_dashboard.x"})
     assert facts.compute(inv)["platform"]["value"] == "grafana_self_hosted"
@@ -710,3 +717,302 @@ def test_every_picked_option_is_a_usable_answer(tmp_path):
                 continue
             d = design.design(inv, {**base, q["id"]: o["value"]}, mmap)
             assert d["alerts"], (q["id"], o["value"])
+
+
+# ---- a multi-module EKS + Aurora stack (modelled on a real run) ----
+
+
+def _eks_aurora(tmp_path, fmt="terraform"):
+    from fixtures import eks_aurora
+
+    if fmt == "terraform":
+        path = tmp_path / "plan.json"
+        path.write_text(json.dumps(eks_aurora.terraform_plan()))
+    else:
+        path = tmp_path / "template.json"
+        path.write_text(json.dumps(eks_aurora.cloudformation_template()))
+    return inventory.build_inventory([path])
+
+
+def test_route53_and_nat_are_read_not_silently_dropped(tmp_path):
+    inv = _eks_aurora(tmp_path)
+    kinds = {r["kind"] for r in inv["resources"]}
+    assert {"route53_health_check", "nat_gateway", "waf_web_acl", "acm_certificate", "eks_node_group", "rds_global_cluster"} <= kinds
+    assert not inv["unsupported"]
+    nat = next(r for r in inv["resources"] if r["kind"] == "nat_gateway")
+    assert nat["label"] == "gc-test-eu-west-1-a" and "name_unresolved" not in nat["flags"]
+    assert inv["read"]["no_metrics"] >= 5  # vpc, route table, aws_route, validation, access entry, domain name, record
+
+
+def test_region_comes_from_resource_values_when_the_provider_uses_a_local(tmp_path):
+    assert _eks_aurora(tmp_path)["regions"] == ["eu-west-1"]
+
+
+def test_rest_routes_resolve_indexed_resources_and_are_unique(tmp_path):
+    routes = [(r["method"], r["path"]) for r in _eks_aurora(tmp_path)["routes"]]
+    assert sorted(routes) == [("GET", "/"), ("GET", "/{proxy+}"), ("POST", "/"), ("POST", "/{proxy+}")]
+
+
+def test_eks_container_insights_from_the_addon(tmp_path):
+    inv = _eks_aurora(tmp_path)
+    eks = next(r for r in inv["resources"] if r["kind"] == "eks_cluster")
+    assert eks["props"]["container_insights"] is True
+    assert any(s["label"] == "EKS Container Insights" for s in inv["observability"]["signals"])
+
+
+def test_new_kinds_match_across_terraform_and_cloudformation(tmp_path):
+    tf = inventory.comparable(_eks_aurora(tmp_path))["resources"]
+    cfn = inventory.comparable(_eks_aurora(tmp_path, "cloudformation"))["resources"]
+    new = {"waf_web_acl", "nat_gateway", "acm_certificate", "eks_cluster", "eks_node_group", "route53_health_check", "rds_global_cluster"}
+    pick = lambda rows: sorted(r for r in rows if r[0] in new or r[0].startswith("rds_"))  # noqa: E731
+    assert pick(tf) == pick(cfn)
+
+
+def test_existing_dashboard_widgets_are_read_and_not_duplicated(tmp_path):
+    inv = _eks_aurora(tmp_path)
+    dash = inv["observability"]["dashboards"][0]
+    graphs = [w for w in dash["widgets"] if w["type"] == "metric"]
+    assert len(graphs) == 5
+    waf = next(w for w in graphs if w["title"].startswith("WAF"))
+    assert [s["metric"] for s in waf["series"]] == ["AllowedRequests", "BlockedRequests"]  # "." shorthand expanded
+    assert waf["series"][1]["dims"] == {"WebACL": "gc-test-eu-west-1-waf", "Region": "eu-west-1", "Rule": "ALL"}
+
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier"), mmap)
+    by = {(x["kind"], m["metric"]): m for x in d["dashboards"] for m in x["metrics"]}
+    assert by[("rds_cluster", "CPUUtilization")]["existing"]["dashboard"] == "gc-test"  # same cluster, Role not on the old graph
+    assert by[("waf_web_acl", "BlockedRequests")]["existing"]  # metric name and region resolved from the plan
+    assert by[("eks_cluster", "node_cpu_utilization")]["existing"]
+    assert by[("load_balancer", "RequestCount")]["existing"]  # SEARCH() that names the load balancer
+    assert "existing" not in by[("eks_cluster", "cluster_failed_node_count")]
+    cw = json.dumps(generate.cloudwatch_dashboard(d))
+    assert "cluster_failed_node_count" in cw and "node_cpu_utilization" not in cw  # built on, not redrawn
+    assert any(a["metric"] == "node_cpu_utilization" for a in d["alerts"])  # the alarm is still added
+
+
+def test_coverage_explains_every_resource_left_out(tmp_path):
+    mmap = design.load_map()
+    d = design.design(_eks_aurora(tmp_path), answers_for("three-tier"), mmap)
+    cov = d["coverage"]
+    left = {x["kind"]: x["why"] for x in cov["left_out"]}
+    assert "us-east-1" in left["route53_health_check"]
+    assert "cluster" in left["rds_instance"] and "Container Insights" in left["eks_node_group"]
+    watched = {x["kind"] for x in cov["monitored"]}
+    assert {"eks_cluster", "waf_web_acl", "acm_certificate", "nat_gateway", "rds_cluster", "apigw_rest_api"} <= watched
+    nat = next(x for x in d["dashboards"] if x["kind"] == "nat_gateway")
+    assert nat["dims"]["NatGatewayId"].get("param")  # known after apply: a parameter, never a guess
+    waf = next(x for x in d["dashboards"] if x["kind"] == "waf_web_acl")
+    assert waf["dims"]["WebACL"]["value"] == "gc-test-eu-west-1-waf" and waf["dims"]["Region"]["value"] == "eu-west-1"
+    order = [x["group"] for x in d["dashboards"]]
+    assert order == sorted(order, key=[g["id"] for g in d["groups"]].index)  # edge first, network last
+
+
+def test_preview_groups_by_purpose_and_shows_what_exists(tmp_path):
+    mmap = design.load_map()
+    d = design.design(_eks_aurora(tmp_path), answers_for("three-tier"), mmap)
+    page = preview.preview_html(d, mmap)
+    assert "What gaugeloom read" in page and "Already in your IaC: CloudWatch dashboard gc-test" in page
+    assert "the new dashboard does not repeat it" in page and 'class="w have"' in page
+    for title in ("Edge", "Load balancing", "Compute", "Data", "Network"):
+        assert f"<h2>{title}" in page
+    assert page.index("<h2>Edge") < page.index("<h2>Compute") < page.index("<h2>Data") < page.index("<h2>Network")
+    assert "EKS cluster <span class='sub'>gc-test-eu-west-1</span>" in page
+    assert "## Coverage" in generate.report(d, mmap)
+
+
+def test_preview_on_grafana_does_not_claim_existing_graphs_are_skipped(tmp_path):
+    mmap = design.load_map()
+    d = design.design(_eks_aurora(tmp_path), {**answers_for("three-tier"), "dashboard_home": "grafana_cloud"}, mmap)
+    page = preview.preview_html(d, mmap)
+    assert "Also on the CloudWatch dashboard gc-test" in page
+    assert "does not repeat it" not in page and 'class="w have"' not in page
+
+
+def test_alerts_stay_unique_when_a_module_reuses_one_name(tmp_path):
+    """The Aurora and EKS modules both name things gc-test-eu-west-1: ids and titles must still tell them apart."""
+    d = design.design(_eks_aurora(tmp_path), answers_for("three-tier"), design.load_map())
+    ids = [a["id"] for a in d["alerts"]]
+    assert len(ids) == len(set(ids))
+    titles = {a["title"] for a in d["alerts"]}
+    assert any(t.startswith("Aurora cluster gc-test-eu-west-1") for t in titles), titles
+    assert any(t.startswith("EKS cluster gc-test-eu-west-1") for t in titles), titles
+    assert all(a.get("resource_id") for a in d["alerts"])
+
+
+def test_alert_ids_change_only_where_they_would_collide():
+    inv = inv_for("serverless-api")
+    before = {a["id"] for a in design.design(inv, answers_for("serverless-api"), design.load_map())["alerts"]}
+    fn = next(r for r in inv["resources"] if r["kind"] == "lambda_function" and not r["props"].get("scheduled"))
+    queue = next(r for r in inv["resources"] if r["kind"] == "sqs_queue")
+    inv["resources"].append({**fn, "id": fn["id"] + "_copy"})  # same kind and name, e.g. a second provider alias
+    inv["resources"].append({**queue, "id": queue["id"] + "_x", "label": fn["label"], "name": fn["name"]})
+    after = [a["id"] for a in design.design(inv, answers_for("serverless-api"), design.load_map(), alert_budget=100)["alerts"]]
+    assert len(after) == len(set(after))
+    untouched = {i for i in before if not i.startswith(design._slug(fn["label"]))}
+    assert untouched <= set(after)
+
+
+# ---- naming, tags and the review file ----
+
+
+def _tf_plan(arch="three-tier"):
+    return json.loads((Path(__file__).parent / "fixtures" / arch / "terraform.plan.json").read_text())
+
+
+def _designed(tmp_path, plan, name="plan.json", answers_arch="three-tier"):
+    path = tmp_path / name
+    path.write_text(json.dumps(plan))
+    inv = inventory.build_inventory([path])
+    mmap = design.load_map()
+    d = design.design(inv, answers_for(answers_arch), mmap)
+    out = tmp_path / "out"
+    generate.write_all(d, out, mmap, inventory=inv)
+    return d, out, inv
+
+
+def test_generated_iac_never_names_things_after_the_tool_and_tags_them(tmp_path):
+    d, out, _ = _designed(tmp_path, _tf_plan())
+    for f in [*(out / "iac-patch").glob("*.tf"), out / "cloudwatch" / "alarms.yaml", out / "iac-patch" / "cloudformation-additions.yaml"]:
+        if not f.exists():
+            continue
+        leaks = [
+            ln for ln in f.read_text().splitlines() if "gaugeloom" in ln.lower() and "MadeUsing" not in ln and "Value: gaugeloom" not in ln
+        ]
+        assert not leaks, (f.name, leaks[:3])
+    tf = (out / "iac-patch" / "observability.tf").read_text()
+    assert re.search(r'MadeUsing\s+= "gaugeloom"', tf) and 'name = "prod-alerts-page"' in tf
+    assert 'resource "aws_cloudwatch_dashboard" "observability"' in tf
+    dash = tf[tf.index('resource "aws_cloudwatch_dashboard"') :]
+    assert "tags" not in dash.split("output ")[0]  # Terraform dashboards cannot be tagged
+    stack = yaml.safe_load((out / "cloudwatch" / "alarms.yaml").read_text())
+    tagged = [r for r in stack["Resources"].values() if r["Type"] != "AWS::SNS::Subscription"]
+    assert tagged and all({"Key": "MadeUsing", "Value": "gaugeloom"} in r["Properties"]["Tags"] for r in tagged)
+    assert stack["Resources"]["PageTopic"]["Properties"]["TopicName"] == "prod-alerts-page"
+    assert {"Key": "Team", "Value": "web"} in stack["Resources"]["PageTopic"]["Properties"]["Tags"]  # your tags too
+
+
+def test_cloudformation_patch_repeats_your_tags_and_parameter_names(tmp_path):
+    t = inventory.load_cfn_file(Path(__file__).parent / "fixtures" / "three-tier" / "cloudformation.yaml")
+    t.setdefault("Parameters", {})["Environment"] = {"Type": "String", "Default": "prod"}
+    for res in t["Resources"].values():
+        props = res.get("Properties") or {}
+        if "Tags" in props and isinstance(props["Tags"], list):
+            props["Tags"] = [{"Key": "Environment", "Value": {"Ref": "Environment"}}, {"Key": "Team", "Value": "web"}]
+        for attr in ("FunctionName", "QueueName", "TableName", "DBInstanceIdentifier", "Name"):
+            if isinstance(props.get(attr), str) and props[attr].startswith("prod-"):
+                props[attr] = {"Fn::Sub": "${Environment}-" + props[attr][len("prod-") :]}
+    path = tmp_path / "t.json"
+    path.write_text(json.dumps(t))
+    inv = inventory.build_inventory([path])
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier"), mmap)
+    add = generate.cloudwatch_alarms(d, patch=True)
+    topic = add["Resources"]["PageTopic"]["Properties"]
+    assert {"Key": "MadeUsing", "Value": "gaugeloom"} in topic["Tags"]
+    if d["naming"]["conventions"]["cfn"]["name_lead"]:
+        assert topic["TopicName"] == {"Fn::Sub": "${Environment}-alerts-page"}
+
+
+def test_terraform_names_and_tags_follow_the_locals_the_repo_uses(tmp_path):
+    plan = _tf_plan()
+    for r in plan["configuration"]["root_module"]["resources"]:
+        kind = inventory.TF_KINDS.get(r["type"])
+        if kind:
+            ex = r.setdefault("expressions", {})
+            ex[inventory.TF_NAME_ATTR.get(kind, "name")] = {"references": ["local.name"]}
+            ex["tags"] = {"references": ["local.common_tags"]}
+    d, out, _ = _designed(tmp_path, plan)
+    tf = (out / "iac-patch" / "observability.tf").read_text()
+    assert 'name = "${local.name}-alerts-page"' in tf and 'name = "${local.name}-alerts-ticket"' in tf
+    assert "merge(local.common_tags, {" in tf and 'MadeUsing = "gaugeloom"' in tf
+    review = (out / "iac-patch" / "changes.md").read_text()
+    assert "`local.name`" in review and "assumed" in review  # a local's value is not in the plan: say so
+
+
+def test_provider_default_tags_mean_only_the_made_using_tag(tmp_path):
+    plan = _tf_plan()
+    plan["configuration"]["provider_config"] = {
+        "aws": {
+            "name": "aws",
+            "expressions": {"region": {"constant_value": "eu-west-1"}, "default_tags": [{"tags": {"constant_value": {"Team": "web"}}}]},
+        }
+    }
+    _, out, _ = _designed(tmp_path, plan)
+    tf = (out / "iac-patch" / "observability.tf").read_text()
+    assert 'MadeUsing = "gaugeloom"' in tf and "Team" not in tf
+    assert "default_tags" in (out / "iac-patch" / "changes.md").read_text()
+
+
+@pytest.mark.parametrize("fmt", ["terraform", "cloudformation"])
+def test_review_file_separates_what_is_added_from_what_is_modified(fmt, tmp_path):
+    inv = inv_for("three-tier", fmt)
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier"), mmap)
+    generate.write_all(d, tmp_path, mmap, inventory=inv)
+    md = (tmp_path / "iac-patch" / "changes.md").read_text()
+    for part in ("## At a glance", "## How the new code follows your IaC", "## 1. Added", "## 2. Modified", "## Not changed"):
+        assert part in md, part
+    assert "MadeUsing = gaugeloom" in md and "`prod-alerts-page`" in md
+    assert "| Resource | Attribute | Now | After |" in md  # every modification says what it is now and what it becomes
+    assert "gaugeloom-" not in md and "Gaugeloom" not in md
+    assert d["improvements"] and all(i.get("attribute") and i.get("before") and i.get("after") for i in d["improvements"])
+
+
+# ---- Terragrunt: one plan or state JSON per unit ----
+
+
+def _units(tmp_path, regions=("eu-west-1", "eu-central-1"), marker="root.hcl"):
+    (tmp_path / "live").mkdir()
+    if marker:
+        (tmp_path / "live" / marker).write_text("# not read\n")  # only its existence matters
+    paths = []
+    for region in regions:
+        plan = _tf_plan()
+        plan["configuration"]["provider_config"] = {"aws": {"name": "aws", "expressions": {"region": {"constant_value": region}}}}
+        unit = tmp_path / "live" / region / "app"
+        unit.mkdir(parents=True)
+        (unit / "plan.json").write_text(json.dumps(plan))
+        paths.append(unit / "plan.json")
+    return paths
+
+
+def test_terragrunt_units_are_read_side_by_side_and_not_confused(tmp_path):
+    paths = _units(tmp_path)
+    inv = inventory.build_inventory(paths)
+    assert inv["source"]["layout"] == "terragrunt"
+    assert inv["source"]["units"] == ["eu-west-1/app", "eu-central-1/app"]
+    assert inv["regions"] == ["eu-west-1", "eu-central-1"]
+    one = inventory.build_inventory(paths[:1])
+    assert len(inv["resources"]) == 2 * len(one["resources"])
+    ids = [r["id"] for r in inv["resources"]]
+    assert len(ids) == len(set(ids)) and all(i.startswith(("eu-west-1/app:", "eu-central-1/app:")) for i in ids)
+    # relations stay inside their unit
+    assert all(r["from"].split(":")[0] == r["to"].split(":")[0] for r in inv["relations"])
+    assert {r["unit"] for r in inv["resources"]} == {"eu-west-1/app", "eu-central-1/app"}
+
+
+def test_one_plan_is_not_a_unit_and_a_plain_repo_is_not_terragrunt(tmp_path):
+    paths = _units(tmp_path, marker=None)
+    assert inventory.build_inventory(paths[:1])["source"].get("layout") is None
+    assert inventory.build_inventory(paths)["source"]["layout"] == "terraform-units"
+    assert inventory.build_inventory(paths, layout="terragrunt")["source"]["layout"] == "terragrunt"
+    named = inventory.build_inventory([f"west={paths[0]}", f"central={paths[1]}"])
+    assert named["source"]["units"] == ["west", "central"]
+
+
+def test_terragrunt_patch_uses_variables_and_a_unit_snippet(tmp_path):
+    paths = _units(tmp_path)
+    inv = inventory.build_inventory(paths)
+    mmap = design.load_map()
+    d = design.design(inv, answers_for("three-tier"), mmap)
+    out = tmp_path / "out"
+    generate.write_all(d, out, mmap, inventory=inv)
+    tf = (out / "iac-patch" / "observability.tf").read_text()
+    assert "aws_lb.web.arn_suffix" not in tf  # that address exists in another root module
+    assert (out / "iac-patch" / "terragrunt-unit.hcl").exists()
+    ids = [a["id"] for a in d["alerts"]]
+    assert len(ids) == len(set(ids))
+    assert any("[eu-west-1/app]" in a["title"] for a in d["alerts"]) and any("[eu-central-1/app]" in a["title"] for a in d["alerts"])
+    errors, _ = check.check_files(out, d)
+    assert not errors, errors
+    assert "Terragrunt" in (out / "iac-patch" / "changes.md").read_text()

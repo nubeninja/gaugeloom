@@ -1,9 +1,11 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "gaugeloom",
   "version": "0.1.0-alpha.1",
-  "description": "Reads AWS infrastructure as code (CloudFormation, CDK, Terraform, OpenTofu), asks only what the code cannot answer, and generates budgeted SLO and CloudWatch alerts, Prometheus rules with YACE, and Grafana dashboards, with a reason and responder action for every alert.",
+  "description": "Reads AWS infrastructure as code (CloudFormation, CDK, Terraform, OpenTofu, Terragrunt), asks only what the code cannot answer, and generates budgeted SLO and CloudWatch alerts, Prometheus rules with YACE, and Grafana dashboards, with a reason and responder action for every alert.",
   "author": {
-    "name": "Parth Mewada"
+    "name": "Parth Mewada",
+    "url": "https://github.com/pmewada-nubeninja"
   },
   "repository": "https://github.com/nubeninja/gaugeloom",
   "license": "Apache-2.0",
@@ -22,5 +24,6 @@
     "alerting",
     "yace",
     "devops"
-  ]
+  ],
+  "homepage": "https://github.com/nubeninja/gaugeloom#readme"
 }

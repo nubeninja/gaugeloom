@@ -1,0 +1,8 @@
+{
+  "name": "gaugeloom-ci-claude-cli",
+  "private": true,
+  "description": "Pins the Claude Code CLI that CI uses for `claude plugin validate`. Not shipped with the plugin.",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.337"
+  }
+}

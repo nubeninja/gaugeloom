@@ -8,16 +8,18 @@ environments. `tests/test_gaugeloom.py::test_inventory_parity_across_formats` en
 
 | Field | Meaning |
 |---|---|
-| `source` | `{format, paths}`. The format is cloudformation, cdk, terraform or opentofu |
-| `regions` | From the Terraform AWS provider config. Empty for CloudFormation and CDK |
+| `source` | `{format, paths}`, plus `layout` (`terragrunt` or `terraform-units`) and `units` (names) when several plan or state JSONs were read as separate root modules. The format is cloudformation, cdk, terraform or opentofu |
+| `conventions_raw` | Samples of how the user names and tags resources: name strings with the `var.`/`local.` references or `${Param}` chain that built them, tags references, literal common tags, provider `default_tags`. `conventions.naming()` turns them into the prefix, separator and tag style the generators use |
+| `regions` | From the Terraform AWS provider config; when the provider takes it from a local or module, from the `region` value (AWS provider v6) or ARN of the planned resources, most frequent first. Empty for CloudFormation and CDK |
 | `resources` | Normalized resources (below) |
-| `relations` | `{from, rel, to, mode?}`. Rels: `dead_letter_queue`, `triggers` (mode poll or async), `routes_to`, `runs_on`, `scales`, `member_of`, `stage_of` |
+| `relations` | `{from, rel, to, mode?}`. Rels: `dead_letter_queue`, `triggers` (mode poll or async), `routes_to`, `runs_on`, `scales`, `member_of`, `stage_of`, `protects` |
 | `routes` | `{api, method, path, target}` from API Gateway methods and routes |
 | `existing_alarms` | Alarms already in the IaC: `{id, name, namespace, metric, targets, stat, threshold, comparison, has_actions}` |
-| `observability` | What the IaC already has: `dashboards` `{id, name}`, `log_groups` `{id, name, retention_days}`, and `signals` `{type, label, where, evidence, tool?}`. Signal types: `tool` (Datadog, New Relic, Dynatrace, OpenTelemetry, Lambda Insights, Grafana Agent, Sentry and others, from layers, environment variable names, container images and Terraform provider resources), `tracing`, `container_insights`, `dashboard`, `composite_alarm`, `anomaly_detector`, `metric_stream`, `metric_filter`, `log_subscription`, `canary`, `xray`, `application_insights`, `rum`, `internet_monitor`, `cross_account`, `prometheus`, `grafana`. Environment variable values are never read |
+| `observability` | What the IaC already has: `dashboards` `{id, name, widgets}` (each metric widget lists its series `{namespace, metric, dims, stat, region}`, with `.` and `...` shorthand expanded and `SEARCH()` expressions kept as `search_text`, so the design can skip graphs that already exist), `log_groups` `{id, name, retention_days}`, and `signals` `{type, label, where, evidence, tool?}`. Signal types: `tool` (Datadog, New Relic, Dynatrace, OpenTelemetry, Lambda Insights, Grafana Agent, Sentry and others, from layers, environment variable names, container images and Terraform provider resources), `tracing`, `container_insights`, `dashboard`, `composite_alarm`, `anomaly_detector`, `metric_stream`, `metric_filter`, `log_subscription`, `canary`, `xray`, `application_insights`, `rum`, `internet_monitor`, `cross_account`, `prometheus`, `grafana`. Environment variable values are never read |
 | `environments` | Distinct values of the `Environment`, `Env` or `Stage` tags |
 | `unresolved` | Values that could not be known offline |
-| `unsupported` | Resource types with no map entry. They are listed, not monitored |
+| `unsupported` | Resource types gaugeloom does not know. They are listed, not monitored |
+| `read` | Counts of everything read: `total`, `wiring` (helper types such as routes, subscriptions, add-ons), `no_metrics` (IAM, networking, DNS records, ECR) and `observability`. With `resources` and `unsupported` they account for every resource in the input; the preview's "What gaugeloom read" panel shows them |
 | `warnings` | Reader notes, for example a SAM transform or a resource planned for deletion |
 
 ## Resource
@@ -25,7 +27,8 @@ environments. `tests/test_gaugeloom.py::test_inventory_parity_across_formats` en
 Each resource has these fields:
 
 - `kind`
-- `id`: the logical ID or plan address
+- `id`: the logical ID or plan address (`unit:address` when read as Terragrunt units)
+- `unit`: the Terragrunt unit name, only when units were read
 - `name`: the physical name, or null if unresolved
 - `label`: the name, or the ID when there is no name
 - `source_type`
@@ -59,17 +62,24 @@ Derived props:
 | event_rule / schedule | AWS::Events::Rule / AWS::Scheduler::Schedule | aws_cloudwatch_event_rule / aws_scheduler_schedule |
 | sns_topic | AWS::SNS::Topic | aws_sns_topic |
 | state_machine | AWS::StepFunctions::StateMachine | aws_sfn_state_machine |
-| eks_cluster, prometheus_workspace, grafana_workspace | detected for facts only | same |
+| eks_cluster / eks_node_group | AWS::EKS::Cluster / Nodegroup | aws_eks_cluster / aws_eks_node_group |
+| rds_global_cluster | AWS::RDS::GlobalCluster | aws_rds_global_cluster (Aurora cluster instances, aws_rds_cluster_instance, are rds_instance) |
+| nat_gateway | AWS::EC2::NatGateway | aws_nat_gateway |
+| waf_web_acl | AWS::WAFv2::WebACL | aws_wafv2_web_acl |
+| acm_certificate | AWS::CertificateManager::Certificate | aws_acm_certificate |
+| route53_health_check | AWS::Route53::HealthCheck | aws_route53_health_check |
+| prometheus_workspace, grafana_workspace | detected for facts only | same |
 
 Relations and routes also come from helper types that are not listed as resources:
 
 - event source mappings
 - SNS subscriptions
+- WAF web ACL associations (`protects`) and EKS add-ons (the `amazon-cloudwatch-observability` add-on sets the cluster's `container_insights`)
 - EventBridge targets
 - API methods, resources, integrations and routes
 - listeners and listener rules
 
-Networking, IAM, logs, KMS and packaging types are ignored.
+Networking, IAM, DNS records, logs, KMS and packaging types have no metrics of their own; they are counted under `read.no_metrics`, never dropped silently.
 
 ## Facts (used by questions and the designer)
 
@@ -79,7 +89,7 @@ Networking, IAM, logs, KMS and packaging types are ignored.
 - `has_autoscaling`, `has_public_entrypoint`, `has_compute`
 - `has_eks`, `has_amp`, `has_amg`
 - `regions_count`, `envs_detected`, `envs`, `entrypoints`
-- `existing_alarm_count`, `unresolved_count`, `resource_count`
+- `existing_alarm_count`, `existing_dashboards` (names), `unresolved_count`, `resource_count`
 - `has_existing_observability` (alarms, dashboards or any signal except log groups, access
   logs and log subscriptions), `existing_tools`, `iac_format`
 - app hints: `hint_routes`, `hint_services`

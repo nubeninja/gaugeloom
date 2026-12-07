@@ -1,15 +1,33 @@
 # Proposed changes to your IaC: prod
 
-gaugeloom proposes these changes. **Nothing has been applied.** Approve each item, or the whole list, and only the approved ones are added to tests/fixtures/three-tier/terraform.plan.json.
+**Nothing has been applied.** Approve each item, or the whole list, and only the approved ones are written to your IaC files.
 
-## What your IaC already has
+## At a glance
 
-- 1 CloudWatch alarm (1 notify nobody)
-- 1 log group (1 keep logs forever)
+- **Added** (item 1): 16 alarms, 2 SNS topics and 1 dashboard, all new. Nothing existing is changed by this item.
+- **Modified** (items 2.1 to 2.3): 3 changes to resources you already have. Each lists the attribute, what it is now and what it becomes.
+- Every new resource that supports tags carries `MadeUsing = gaugeloom`. No generated name, label or identifier contains the tool's name.
 
-## 1. Add the designed alerts
+## How the new code follows your IaC
 
-Copy `gaugeloom-observability.tf` and `gaugeloom-dashboard.json.tftpl` into the module that defines the resources. Dimensions reference your resources (`aws_lambda_function.x.function_name`), so the alarms follow renames. Run `terraform plan` (or `tofu plan`) yourself and read it before applying.
+- Found: 6 of 6 resource names start with `prod-`.
+- Found: resources repeat the same literal tags: Environment, Team.
+- New names use your pattern: `prod-alerts-page`, `prod-alerts-ticket`, `prod-overview` (prefix `prod`, separator `-`).
+- Tags: your common tags are repeated as literals, plus `MadeUsing`. Replace them with your tags local if you have one.
+- Resource labels are `observability_*` (none of your resources use that word).
+
+## 1. Added
+
+Copy `observability.tf` and `observability-dashboard.json.tftpl` into the module that defines the resources (use the file layout your module already has: variables with your variables, outputs with your outputs). Run `terraform plan` (or `tofu plan`) yourself and read it before applying.
+
+| What | Name in AWS | In your IaC | Why |
+|---|---|---|---|
+| SNS topic | `prod-alerts-page` | `aws_sns_topic.observability_page` | Where urgent alerts go. Subscribe your pager here. |
+| SNS topic | `prod-alerts-ticket` | `aws_sns_topic.observability_ticket` | Where non-urgent alerts go. Subscribe your ticket queue or chat here. |
+| SNS subscription | `(optional email)` | `aws_sns_topic_subscription.observability_email` | Only created when an alert email is set. |
+| CloudWatch dashboard | `prod-overview` | `aws_cloudwatch_dashboard.observability` | The graphs the designed alerts watch. Dashboards cannot be tagged in Terraform. |
+
+The 12 alerts (16 CloudWatch alarms: each SLO burn-rate alert is a composite alarm plus two child alarms):
 
 | Alert | Severity | Resource | Threshold |
 |---|---|---|---|
@@ -26,21 +44,29 @@ Copy `gaugeloom-observability.tf` and `gaugeloom-dashboard.json.tftpl` into the 
 | prod-web-alerts: notifications failing | ticket | prod-web-alerts | 0 |
 | prod-web-tg: unhealthy targets | ticket | prod-web-tg | 1 |
 
-## 2. Fix what is already there
+## 2. Modified
 
 ### 2.1 Alarm prod-db-cpu notifies nobody (recommended)
 
-It has no alarm actions, so it changes state in the console and nobody hears about it. You already have the topic prod-web-alerts; you can point it there instead.
+| Resource | Attribute | Now | After |
+|---|---|---|---|
+| `aws_cloudwatch_metric_alarm.db_cpu` | `alarm_actions, ok_actions` | none (no action on any state change) | the ticket topic |
+
+**Why:** It has no alarm actions, so it changes state in the console and nobody hears about it. You already have the topic prod-web-alerts; you can point it there instead.
 
 ```hcl
 # in aws_cloudwatch_metric_alarm.db_cpu
-alarm_actions = [aws_sns_topic.gaugeloom_ticket.arn]
-ok_actions    = [aws_sns_topic.gaugeloom_ticket.arn]
+alarm_actions = [aws_sns_topic.observability_ticket.arn]
+ok_actions    = [aws_sns_topic.observability_ticket.arn]
 ```
 
 ### 2.2 Log group /ecs/prod-web keeps logs forever (recommended)
 
-No retention is set, so storage grows without limit. 30 days is a common default; raise it if an audit rule needs longer.
+| Resource | Attribute | Now | After |
+|---|---|---|---|
+| `aws_cloudwatch_log_group.web` | `retention_in_days` | not set (logs are kept forever) | 30 days |
+
+**Why:** No retention is set, so storage grows without limit. 30 days is a common default; raise it if an audit rule needs longer.
 
 ```hcl
 # in aws_cloudwatch_log_group.web
@@ -49,7 +75,11 @@ retention_in_days = 30
 
 ### 2.3 prod-cluster: Container Insights is off (optional)
 
-Task-level CPU, memory and running-task counts need it (the Tier 2 task-count suggestion relies on it). It is billed as custom metrics.
+| Resource | Attribute | Now | After |
+|---|---|---|---|
+| `aws_ecs_cluster.main` | `setting containerInsights` | off | enabled (billed as custom metrics) |
+
+**Why:** Task-level CPU, memory and running-task counts need it (the Tier 2 task-count suggestion relies on it). It is billed as custom metrics.
 
 ```hcl
 # in aws_ecs_cluster.main
@@ -58,6 +88,11 @@ setting {
   value = "enabled"
 }
 ```
+
+## Not changed
+
+- Every existing alarm, topic, log group and dashboard not listed under 2.
+- Anything that needs an apply or deploy: this list only edits files.
 
 ## How to approve
 

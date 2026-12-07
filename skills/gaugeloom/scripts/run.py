@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """gaugeloom command line. Offline only: reads IaC files, never calls AWS.
 
-run.py inventory IAC... [--format opentofu] [--param KEY=VALUE] -o inventory.json
+run.py inventory IAC... [--format opentofu] [--layout terragrunt] [--param KEY=VALUE] -o inventory.json
+                                                     (Terragrunt: one plan or state JSON per unit, or UNIT=path)
+run.py units REPO_DIR                                (lists Terragrunt units by file existence; prints the plan commands)
 run.py questions (inventory.json | --no-iac) [--hints openapi.yaml README.md] [--answers answers.yaml] -o OUT_DIR
 run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15] [--preview] [--force]
 run.py learn OUT_DIR edits.json [--generalize]       (edits.json comes from the preview's Export edits button)
@@ -25,7 +27,7 @@ from gaugeloom import check, design, facts, generate, hints, inventory, learn, q
 
 def _inv(args) -> dict:
     params = dict(p.split("=", 1) for p in (args.param or []))
-    return inventory.build_inventory(args.iac, parameters=params or None, fmt=args.format)
+    return inventory.build_inventory(args.iac, parameters=params or None, fmt=args.format, layout=getattr(args, "layout", None))
 
 
 def cmd_inventory(args) -> int:
@@ -37,6 +39,28 @@ def cmd_inventory(args) -> int:
     )
     for w in inv["warnings"]:
         print(f"warning: {w}")
+    return 0
+
+
+def cmd_units(args) -> int:
+    root = Path(args.repo)
+    if not root.is_dir():
+        print(f"error: {root} is not a directory", file=sys.stderr)
+        return 2
+    skip = {".terragrunt-cache", ".terraform", ".git", "node_modules"}
+    units = sorted({p.parent.relative_to(root) for p in root.rglob("terragrunt.hcl") if not skip & set(p.parts) and p.parent != root})
+    if not units:
+        print("no terragrunt.hcl found below this directory: not a Terragrunt repo, or pass the plan JSON directly")
+        return 0
+    print(f"{len(units)} Terragrunt units (found by file name only, no HCL is read):")
+    for u in units:
+        print(f"  {u}")
+    print(
+        "\nOne plan JSON per unit gives the engine real values. Ask the user before planning, as it needs credentials:\n"
+        "  terragrunt run --all plan --out-dir ./tfplans --json-out-dir ./tfplans      (check the flags with `terragrunt run --help`)\n"
+        "  or per unit: cd <unit> && terragrunt run -- plan -out=tf.plan && terragrunt run -- show -json tf.plan > plan.json\n"
+        "Then: run.py inventory UNIT=plan.json UNIT2=plan2.json -o inventory.json"
+    )
     return 0
 
 
@@ -183,11 +207,20 @@ def main(argv=None) -> int:
         sp.add_argument("iac", nargs="+", help="CloudFormation template, cdk.out directory, or Terraform/OpenTofu plan or state JSON")
         sp.add_argument("--format", choices=["opentofu"], help="label a plan JSON as OpenTofu")
         sp.add_argument("--param", action="append", help="CloudFormation parameter value KEY=VALUE (overrides defaults)")
+        sp.add_argument(
+            "--layout",
+            choices=["terragrunt"],
+            help="treat each plan or state JSON as one Terragrunt unit (detected from terragrunt.hcl too)",
+        )
 
     sp = sub.add_parser("inventory")
     iac_args(sp)
     sp.add_argument("-o", "--output", default="inventory.json")
     sp.set_defaults(fn=cmd_inventory)
+
+    sp = sub.add_parser("units")
+    sp.add_argument("repo", help="repository root; lists Terragrunt units and prints the plan commands")
+    sp.set_defaults(fn=cmd_units)
 
     sp = sub.add_parser("questions")
     sp.add_argument("inventory", nargs="?")

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """gaugeloom command line. Offline only: reads IaC files, never calls AWS.
 
-run.py inventory IAC... [--format opentofu] [--layout terragrunt] [--param KEY=VALUE] -o inventory.json
+run.py inventory IAC... [--k8s MANIFESTS...] [--format opentofu] [--layout terragrunt] [--param KEY=VALUE] -o inventory.json
                                                      (Terragrunt: one plan or state JSON per unit, or UNIT=path)
 run.py units REPO_DIR                                (lists Terragrunt units by file existence; prints the plan commands)
-run.py questions (inventory.json | --no-iac) [--hints openapi.yaml README.md] [--answers answers.yaml] -o OUT_DIR
+run.py evidence REPO_DIR -o OUT_DIR                  (SLAs, SLOs, targets and thresholds already written in the repo, cited)
+run.py questions (inventory.json | --no-iac) [--hints openapi.yaml README.md] [--evidence OUT_DIR/evidence.json]
+                 [--answers answers.yaml] -o OUT_DIR
 run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15] [--preview] [--force]
 run.py learn OUT_DIR edits.json [--generalize]       (edits.json comes from the preview's Export edits button)
 run.py check OUT_DIR
@@ -22,12 +24,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import yaml  # noqa: E402
-from gaugeloom import check, design, facts, generate, hints, inventory, learn, questions  # noqa: E402
+from gaugeloom import check, design, evidence, facts, generate, hints, inventory, k8s, learn, questions  # noqa: E402
 
 
 def _inv(args) -> dict:
     params = dict(p.split("=", 1) for p in (args.param or []))
-    return inventory.build_inventory(args.iac, parameters=params or None, fmt=args.format, layout=getattr(args, "layout", None))
+    k8s_paths = getattr(args, "k8s", None) or []
+    if not args.iac and not k8s_paths:
+        raise ValueError("give IaC files, --k8s manifest paths, or both")
+    inv = (
+        inventory.build_inventory(args.iac, parameters=params or None, fmt=args.format, layout=getattr(args, "layout", None))
+        if args.iac
+        else inventory.empty()
+    )
+    if k8s_paths:
+        inv = k8s.merge(inv, k8s_paths)
+    return inv
 
 
 def cmd_inventory(args) -> int:
@@ -64,13 +76,41 @@ def cmd_units(args) -> int:
     return 0
 
 
+def cmd_evidence(args) -> int:
+    root = Path(args.repo)
+    if not root.is_dir():
+        print(f"error: {root} is not a directory", file=sys.stderr)
+        return 2
+    ev = evidence.scan(root)
+    out = Path(args.output)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "evidence.json").write_text(json.dumps(ev, indent=1, default=str) + "\n")
+    by_kind: dict[str, int] = {}
+    for it in ev["items"]:
+        by_kind[it["kind"]] = by_kind.get(it["kind"], 0) + 1
+    print(f"evidence: {len(ev['items'])} item(s) in {ev['files_scanned']} file(s) {by_kind or ''} -> {out / 'evidence.json'}")
+    for c in ev["conflicts"]:
+        print(
+            f"  documents disagree on {c['kind']}: "
+            + "; ".join(f"{v['value']}{v['unit'] or ''} ({', '.join(v['cites'][:2])})" for v in c["values"])
+        )
+    print("next: read each quote, drop the ones not about this service, and confirm the rest with the user")
+    return 0
+
+
+def _evidence(path: str | None) -> list[dict]:
+    if not path:
+        return []
+    return list((json.loads(Path(path).read_text()) or {}).get("items") or [])
+
+
 def cmd_questions(args) -> int:
     if args.no_iac == (args.inventory is not None):
         print("error: pass an inventory.json or --no-iac (core questions before the IaC is read), not both", file=sys.stderr)
         return 2
     inv = inventory.empty() if args.no_iac else json.loads(Path(args.inventory).read_text())
     h = hints.read_hints(args.hints or [])
-    fa = facts.compute(inv, h)
+    fa = facts.compute(inv, h, _evidence(args.evidence))
     fa["tier2_suggestion_count"] = len(design.tier2_candidates(inv, design.load_map()))
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -78,32 +118,34 @@ def cmd_questions(args) -> int:
         apath = Path(args.answers)
         answers = yaml.safe_load(apath.read_text()) or {}
         fus = questions.follow_ups(answers, facts=fa)
-        # Questions the IaC made applicable after an early --no-iac round, within what is left of the cap of 10.
+        # Questions the IaC made applicable after an early --no-iac round. There is no cap.
         settled = {k for k in answers if not k.startswith("_")}
-        new = questions.select(fa, answered=settled, cap=max(0, questions.ROUND1_CAP - len(settled))) if not args.no_iac else None
-        if new and (new["questions"] or new["assumed_defaults"]):
+        new = questions.select(fa, answered=settled) if not args.no_iac else None
+        if new and new["questions"]:
             added = questions.answers_template(new)
             answers.update(added)
             answers["_unanswered"] = sorted(set(answers.get("_unanswered") or []) | set(added))
             apath.write_text(generate.dump_yaml(answers))
         doc = {"round": 2, "questions": fus}
         if new:
-            doc.update(
-                {"from_iac": new["questions"], "assumed_defaults": new["assumed_defaults"], "inferred_from_iac": new["inferred_from_iac"]}
-            )
+            doc.update({"from_iac": new["questions"], "inferred_from_iac": new["inferred_from_iac"]})
         (out / "questions-round2.yaml").write_text(generate.dump_yaml(doc))
         n_new = len(new["questions"]) if new else 0
         print(f"round 2: {len(fus)} follow-up(s), {n_new} question(s) from the IaC -> {out / 'questions-round2.yaml'}")
+        if fus:
+            print("after these are answered, run questions --answers again: an answer can unlock more follow-ups")
         return 0
     sel = questions.select(fa)
     (out / "questions.yaml").write_text(generate.dump_yaml(sel))
     tmpl = questions.answers_template(sel)
     tmpl["_unanswered"] = sorted(tmpl)
     (out / "answers.yaml").write_text(
-        "# gaugeloom answers. Replace defaults with the user's answers and remove each answered id\n"
-        "# from _unanswered; anything left there is reported as an assumption.\n" + generate.dump_yaml(tmpl)
+        "# gaugeloom answers. Write the user's answers and remove each answered id from _unanswered.\n"
+        "# A null number is never guessed: the alarms that need it wait and are listed in the report.\n"
+        "# When an answer was confirmed from a document, record it under _sources (question id: file:line).\n" + generate.dump_yaml(tmpl)
     )
-    print(f"round 1: {len(sel['questions'])} question(s), {len(sel['assumed_defaults'])} more on defaults -> {out / 'questions.yaml'}")
+    n_ev = sum(1 for q in sel["questions"] if q.get("evidence"))
+    print(f"round 1: {len(sel['questions'])} question(s), {n_ev} with evidence from your documents -> {out / 'questions.yaml'}")
     print(f"answers template -> {out / 'answers.yaml'}")
     return 0
 
@@ -133,7 +175,7 @@ def _design(
         inv["regions"] = [region]
     answers = yaml.safe_load(Path(answers_path).read_text()) or {}
     unanswered = answers.pop("_unanswered", []) or []
-    answers["_assumed"] = [f"{q}: {json.dumps(answers.get(q), default=str)}" for q in unanswered if q in answers]
+    answers["_assumed"] = [f"{q}: {json.dumps(answers.get(q), default=str)}" for q in unanswered if answers.get(q) is not None]
     mmap = design.load_map()
     d = design.design(inv, answers, mmap, budget, overrides=learn.load_overrides(out))
     written = generate.write_all(
@@ -146,6 +188,9 @@ def _design(
         f"design: {len(d['alerts'])} alerts {sev}, {len(d['dropped_for_budget'])} left on dashboards by the budget, "
         f"{len(d['journeys'])} journeys, {len(d['tier2'])} Tier 2 suggestions, {len(d['params'])} parameters to fill"
     )
+    if d.get("waiting"):
+        need = sorted({w["needs"] for w in d["waiting"]})
+        print(f"waiting: {len(d['waiting'])} alarm(s) need an answer before they can be set ({', '.join(need)})")
     for f in written:
         print(f"  wrote {out / f}")
     rc = _check(out)
@@ -204,7 +249,13 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def iac_args(sp):
-        sp.add_argument("iac", nargs="+", help="CloudFormation template, cdk.out directory, or Terraform/OpenTofu plan or state JSON")
+        sp.add_argument("iac", nargs="*", help="CloudFormation template, cdk.out directory, or Terraform/OpenTofu plan or state JSON")
+        sp.add_argument(
+            "--k8s",
+            nargs="+",
+            metavar="PATH",
+            help="rendered Kubernetes manifests (plain YAML, helm template or kustomize build output); never runs helm or kubectl",
+        )
         sp.add_argument("--format", choices=["opentofu"], help="label a plan JSON as OpenTofu")
         sp.add_argument("--param", action="append", help="CloudFormation parameter value KEY=VALUE (overrides defaults)")
         sp.add_argument(
@@ -222,10 +273,16 @@ def main(argv=None) -> int:
     sp.add_argument("repo", help="repository root; lists Terragrunt units and prints the plan commands")
     sp.set_defaults(fn=cmd_units)
 
+    sp = sub.add_parser("evidence")
+    sp.add_argument("repo", help="repository root: README, docs, ADRs, runbooks, OpenAPI, SLO specs, rules and dashboards")
+    sp.add_argument("-o", "--output", default="gaugeloom-out")
+    sp.set_defaults(fn=cmd_evidence)
+
     sp = sub.add_parser("questions")
     sp.add_argument("inventory", nargs="?")
     sp.add_argument("--no-iac", action="store_true", help="ask the core questions now, before the IaC is read")
     sp.add_argument("--hints", nargs="*")
+    sp.add_argument("--evidence", help="evidence.json from the evidence command; questions it can answer show it")
     sp.add_argument("--answers", help="answers.yaml from round 1, to compute follow-ups")
     sp.add_argument("-o", "--output", default="gaugeloom-out")
     sp.set_defaults(fn=cmd_questions)

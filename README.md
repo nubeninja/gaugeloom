@@ -47,7 +47,7 @@ Run these commands in Claude Code:
 Then open the repository you want to monitor and run:
 
 ```
-/gaugeloom:quick       # a first look with default answers, preview only
+/gaugeloom:quick       # a first look without the interview, preview only
 /gaugeloom:design      # the full run: interview, preview, code after you approve
 ```
 
@@ -57,17 +57,20 @@ Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/how-it-works-light.svg">
-    <img src="docs/images/how-it-works-light.svg" alt="Five steps: read the IaC, ask up to 10 questions, design, preview and approve, generate. Offline, never deploys." width="880">
+    <img src="docs/images/how-it-works-light.svg" alt="Five steps: read the IaC, ask only what the code and docs cannot answer, design, preview and approve, generate. Offline, never deploys." width="880">
   </picture>
 </p>
 
 1. **Read the IaC.** CloudFormation and SAM templates as they are, CDK from `cdk.out`, Terraform
    and OpenTofu from `terraform show -json` (state for an applied stack, plan for a new one),
-   Terragrunt as one JSON per unit. It never parses HCL, and it asks before any command that
-   needs credentials.
+   Terragrunt as one JSON per unit, and Kubernetes from rendered manifests (`helm template` or
+   `kustomize build` output). It never parses HCL, never runs Helm or kubectl, and it asks before
+   any command that needs credentials. It also reads your README, docs, runbooks, OpenAPI and SLO
+   files for targets you already wrote down, and cites the file and line of each.
 2. **Ask.** Questions come from what the code contains: a queue gets a staleness question, a
-   database gets RTO and RPO, a cron job gets a missed-run question. You get at most 10, each
-   with a default.
+   database gets RTO and RPO, a cron job gets a missed-run question. Your SLIs, SLOs and SLA are
+   part of it. There is no cap, and a question your docs already answer is shown with the quote
+   for you to confirm.
 3. **Design.** Thresholds come from your stack: Lambda duration against its timeout, RDS storage
    against its size, queue age from your answer. Existing alarms and dashboards are built on, not
    duplicated.
@@ -79,7 +82,7 @@ Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/alert-routing-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/alert-routing-light.svg">
-    <img src="docs/images/alert-routing-light.svg" alt="Serverless example: 3 alerts page, 12 open tickets, 4 stay on the dashboard because of the alert budget of 15, and 6 more are skipped because an SLO covers them." width="880">
+    <img src="docs/images/alert-routing-light.svg" alt="Serverless example: 3 alerts page, 12 open tickets, 9 stay on the dashboard because of the alert budget of 15, and 6 more are skipped because an SLO covers them." width="880">
   </picture>
 </p>
 
@@ -123,8 +126,8 @@ log group, so it shows `iac-patch/`).
 
 - **It starts from what you deployed, so it asks less.** The inventory picks the questions. A
   queue gets a staleness question, a database gets RTO and RPO, a cron job gets a missed-run
-  question, and a stack with no queues never hears about them. At most 10 questions, each with a
-  default, and it won't ask what the code already answers.
+  question, and a stack with no queues never hears about them. It won't ask what the code or
+  your docs already answer.
 - **Symptoms page, causes ticket.** User journeys get multiwindow SLO burn-rate alerts (14.4x and
   6x). A cause alert pages only when the problem is definite and imminent, such as a full disk or
   no healthy targets. Everything else is a ticket or a
@@ -132,9 +135,14 @@ log group, so it shows `iac-patch/`).
 - **An alert budget stops alert fatigue at design time.** The default is 15 notifying alerts.
   Lower-priority alerts move to the dashboard and are listed as "considered, not alerted". If an
   SLO already covers an alert, it's skipped and you're told why.
-- **Thresholds come from your stack, not a blog post.** Lambda duration is measured against its
-  own timeout and RDS storage against its allocated size. Queue age comes from your staleness
-  answer, replica lag from your RPO.
+- **No made-up numbers.** Every threshold comes from your stack, your answers or your docs, and the
+  report says which. Lambda duration is measured against its own timeout, RDS storage against its
+  allocated size, a pod's autoscaler against its `maxReplicas`. Queue age comes from your staleness
+  answer, replica lag from your RPO, CPU alarms from the level you said users start to feel it.
+  When an answer is missing the alarm is not invented: it waits in a "waiting on you" list.
+- **SLI, SLO and SLA in one place.** Each journey gets its SLI, its SLO target and window, and
+  burn-rate alerts scaled to that window. An SLA is checked against the SLOs, and the error budget
+  policy sets whether a burn pages or opens a ticket.
 - **Metric names are verified.** A wrong name means an empty graph, so every metric, dimension set
   and statistic in the map cites the AWS page that confirms it. That check found three places where AWS's own recommended-alarms
   page lists dimensions that never receive data (DynamoDB SystemErrors, ECS Service Connect,

@@ -30,6 +30,15 @@ class _Dumper(yaml.SafeDumper):
     pass
 
 
+SOURCE_LABEL = {
+    "iac": "from your IaC",
+    "answer": "your answer",
+    "evidence": "from your documents",
+    "derived": "worked out from your IaC and answers",
+    "definition": "a rule, not a tuning choice",
+}
+
+
 def _str_presenter(dumper: yaml.SafeDumper, data: str) -> yaml.Node:
     if "\n" in data:
         return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")
@@ -355,18 +364,18 @@ def cloudwatch_dashboard(design: dict, cfn: bool = False) -> dict:
                 },
                 width=12,
             )
-            if j.get("latency_p99_ms"):
+            if j.get("latency_ms"):
                 scale = slo.get("latency_scale", 1)
                 place(
                     {
                         "type": "metric",
                         "properties": {
-                            "title": f"{j['name']}: p99 latency",
+                            "title": f"{j['name']}: {j['latency_stat']} latency",
                             "region": region,
-                            "metrics": [[j["namespace"], slo["latency_metric"], *_dash_dims(j["dims"], cfn), {"stat": "p99"}]],
+                            "metrics": [[j["namespace"], slo["latency_metric"], *_dash_dims(j["dims"], cfn), {"stat": j["latency_stat"]}]],
                             "view": "timeSeries",
                             "period": 60,
-                            "annotations": {"horizontal": [{"label": "target", "value": j["latency_p99_ms"] * scale}]},
+                            "annotations": {"horizontal": [{"label": "target", "value": j["latency_ms"] * scale}]},
                         },
                     },
                     width=12,
@@ -640,7 +649,7 @@ def grafana_dashboard(design: dict) -> dict:
                             "expression": f"({num}) * 100 / $T",
                         }
                     )
-                lat = [cw_target("A", j["namespace"], slo["latency_metric"], "p99", j["dims"])]
+                lat = [cw_target("A", j["namespace"], slo["latency_metric"], j["latency_stat"], j["dims"])]
             ts(
                 f"{j['name']}: error ratio % (SLO {j['availability_pct']}%)",
                 targets,
@@ -649,9 +658,9 @@ def grafana_dashboard(design: dict) -> dict:
                 "percent",
                 round(100 - j["availability_pct"], 4),
             )
-            if j.get("latency_p99_ms"):
+            if j.get("latency_ms"):
                 unit = "s" if slo.get("latency_scale", 1) != 1 else "ms"
-                ts(f"{j['name']}: p99 latency", lat, 12, 12, unit, j["latency_p99_ms"] * slo.get("latency_scale", 1))
+                ts(f"{j['name']}: {j['latency_stat']} latency", lat, 12, 12, unit, j["latency_ms"] * slo.get("latency_scale", 1))
             y += 8
 
     for dash in design["dashboards"]:
@@ -743,9 +752,8 @@ def report(design: dict, mmap: dict) -> str:
     w(f"- Journeys with SLO alerts: {len(design['journeys'])}.")
     w(f"- Resources on the dashboard: {len(design['dashboards'])}.")
     w(f"- Tier 2 custom metrics suggested: {len(design['tier2'])} (none alert until you accept them).")
-    review = [a for a in design["alerts"] if a.get("needs_review")]
-    if review:
-        w(f"- Thresholds to review after two weeks of data: {len(review)} (marked below).")
+    if design.get("waiting"):
+        w(f"- Alarms waiting on an answer before they get a threshold: {len(design['waiting'])} (see Waiting on you).")
     w("")
 
     ex = design.get("existing") or {}
@@ -821,18 +829,63 @@ def report(design: dict, mmap: dict) -> str:
             w(f"- `{u['id']}` ({u['type']}): not in the metric map yet.")
         w("")
 
-    if design["journeys"]:
-        w("## Journeys and SLOs\n")
-        w("| Journey | Entry point | Availability SLO | p99 target | Error budget (30 days) |")
-        w("|---|---|---|---|---|")
-        for j in design["journeys"]:
-            minutes = round((100 - j["availability_pct"]) / 100 * 30 * 24 * 60)
-            w(
-                f"| {j['name']} | {j['resource']} | {j['availability_pct']}% | {j.get('latency_p99_ms') or '-'} ms | {minutes} minutes of full outage |"
-            )
+    sl = design.get("service_levels") or {}
+    if sl.get("journeys") or sl.get("sla"):
+        days = sl.get("window_days", 30)
+        w("## Service levels: SLI, SLO and SLA\n")
         w(
-            "\nBurn-rate alerts follow the multiwindow, multi-burn-rate method: page at 14.4x (2% of the budget in 1 hour, confirmed over 5 minutes), ticket at 6x (5% in 6 hours, confirmed over 30 minutes).\n"
+            "The SLI is what is measured, the SLO is your internal target on it, and the SLA is what you promise customers. "
+            "Every SLO should be stricter than the SLA, so the alerts fire while there is still budget left.\n"
         )
+        sla = sl.get("sla") or {}
+        if sla.get("exists"):
+            pct = f"{sla['availability_pct']}% availability" if sla.get("availability_pct") is not None else "availability not given"
+            parts = [f"SLA: {pct}"]
+            if sla.get("window"):
+                parts.append(f"per {str(sla['window']).replace('_', ' ')}")
+            parts.append(f"measured by {sla.get('measured_by') or 'a method not stated'}")
+            parts.append(f"penalty {sla.get('penalty') or 'not stated'}")
+            w(", ".join(parts) + ".\n")
+        else:
+            w("SLA: none (your answer, or not asked). The SLOs below are internal targets.\n")
+        w(f"| Journey | SLI | SLO | Error budget ({days} days) |")
+        w("|---|---|---|---|")
+        for item in sl.get("journeys") or []:
+            slo = item["slo"]
+            lat = slo.get("latency") or {}
+            target = []
+            if slo.get("availability_pct") is not None:
+                target.append(f"{slo['availability_pct']}% available")
+            if lat.get("threshold_ms"):
+                target.append(f"{lat.get('pct') or '?'}% of requests under {lat['threshold_ms']} ms")
+            sli = "; ".join(v for v in (item["sli"].get("availability"), item["sli"].get("latency")) if v)
+            budget = (
+                f"{slo['error_budget_minutes']} minutes of full outage"
+                if slo.get("error_budget_minutes") is not None
+                else "no availability SLO yet"
+            )
+            w(f"| {item['journey']} | {sli or '-'} | {', '.join(target) or 'not set (waiting on you)'} | {budget} |")
+        w(
+            f"\nBurn-rate alerts follow the multiwindow, multi-burn-rate method, scaled to the {days}-day window: the fast alert fires when 2% of "
+            "the budget goes in 1 hour (confirmed over 5 minutes), the slow one when 5% goes in 6 hours (confirmed over 30 minutes)."
+            + (f" Error budget policy: {str(sl['error_budget_policy']).replace('_', ' ')}." if sl.get("error_budget_policy") else "")
+            + "\n"
+        )
+        for warn in sl.get("warnings") or []:
+            w(f"> **Check:** {warn}\n")
+
+    waiting = design.get("waiting") or []
+    if waiting:
+        w("## Waiting on you\n")
+        w(
+            "These alarms are designed but have no threshold yet, because the number they need was not in the IaC, your documents or your "
+            "answers. gaugeloom does not guess it. Their graphs are on the dashboard already. Answer the question named and re-run the design.\n"
+        )
+        w("| Alarm | Needs | Question |")
+        w("|---|---|---|")
+        for x in waiting:
+            w(f"| {x['title']} | {x['why'].removeprefix('needs ')} | `{x['needs']}` |")
+        w("")
 
     w("## Alerts\n")
     w("Every alert names why it exists and what the responder does first.\n")
@@ -844,7 +897,9 @@ def report(design: dict, mmap: dict) -> str:
         w("| Alert | Signal | Threshold | Why it exists | First action | Source |")
         w("|---|---|---|---|---|---|")
         for a in items:
-            mark = " ⚠ review" if a.get("needs_review") else ""
+            mark = (
+                f" *({SOURCE_LABEL.get(a.get('threshold_source'), a.get('threshold_source') or '')})*" if a.get("threshold_source") else ""
+            )
             src = f"[{'AWS recommended' if a['aws_recommended'] else 'doc'}]({a['source']})" if a.get("source") else ""
             what = a.get("metric") or "SLO burn rate"
             w(
@@ -906,7 +961,7 @@ def report(design: dict, mmap: dict) -> str:
         w(f"- {n}")
     w("")
     if design["assumptions"]:
-        w("## Defaults used (questions not answered)\n")
+        w("## Choices assumed (questions not answered; none of them sets a threshold)\n")
         for n in design["assumptions"]:
             w(f"- {n}")
         w("")

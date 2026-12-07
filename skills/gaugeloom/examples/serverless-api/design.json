@@ -38,7 +38,9 @@
     }
    },
    "availability_pct": 99.9,
-   "latency_p99_ms": 800,
+   "latency_ms": 800,
+   "latency_pct": 99,
+   "latency_stat": "p99",
    "routes": [
     "POST /orders",
     "GET /orders/{id}"
@@ -67,6 +69,40 @@
    }
   }
  ],
+ "service_levels": {
+  "journeys": [
+   {
+    "journey": "Place and track orders",
+    "entrypoint": "prod-orders-api",
+    "sli": {
+     "availability": "share of requests at prod-orders-api without a server error (1 - average of 5XXError)",
+     "latency": "share of requests at prod-orders-api faster than 800 ms (Latency)"
+    },
+    "slo": {
+     "availability_pct": 99.9,
+     "latency": {
+      "threshold_ms": 800,
+      "pct": 99
+     },
+     "window": "rolling_30d",
+     "error_budget_minutes": 43.2
+    },
+    "sla": {
+     "availability_pct": 99.5,
+     "window": null,
+     "measured_by": null,
+     "penalty": null
+    }
+   }
+  ],
+  "sla": {
+   "exists": true,
+   "availability_pct": 99.5
+  },
+  "window_days": 30,
+  "error_budget_policy": "page",
+  "warnings": []
+ },
  "alerts": [
   {
    "id": "prod-orders-api-slo-burn-fast",
@@ -114,13 +150,14 @@
    "burn_factor": 14.4,
    "threshold": 1.44,
    "threshold_why": "error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO",
+   "threshold_source": "derived",
    "needs_review": false,
    "comparison": "GreaterThanThreshold",
    "severity": "page",
    "class": "symptom",
    "signal": "errors",
    "priority": 0,
-   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error budget.",
+   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the error budget.",
    "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
    "source": "https://sre.google/workbook/alerting-on-slos/",
    "aws_recommended": false
@@ -150,7 +187,8 @@
    "datapoints_to_alarm": 3,
    "comparison": "GreaterThanThreshold",
    "threshold": 800.0,
-   "threshold_why": "your p99 target of 800 ms for 15 minutes",
+   "threshold_why": "your target: 99% of requests under 800 ms, held for 15 minutes",
+   "threshold_source": "answer",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "page",
@@ -188,6 +226,7 @@
    "comparison": "GreaterThanOrEqualToThreshold",
    "threshold": 120.0,
    "threshold_why": "oldest message older than 120s (your staleness answer)",
+   "threshold_source": "answer",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "page",
@@ -224,7 +263,8 @@
    "datapoints_to_alarm": 9,
    "comparison": "GreaterThanThreshold",
    "threshold": 24000.0,
-   "threshold_why": "80% of the 30s timeout configured in IaC",
+   "threshold_why": "80% of the 30s timeout in the IaC (your limit answer)",
+   "threshold_source": "derived",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -264,7 +304,8 @@
    "datapoints_to_alarm": 2,
    "comparison": "GreaterThanThreshold",
    "threshold": 1.5,
-   "threshold_why": "3x your stated baseline error rate 0.5%",
+   "threshold_why": "3x your normal error rate of 0.5%",
+   "threshold_source": "derived",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -301,7 +342,8 @@
    "datapoints_to_alarm": 5,
    "comparison": "GreaterThanOrEqualToThreshold",
    "threshold": 1.0,
-   "threshold_why": "any throttling for 5 minutes in a row",
+   "threshold_why": "throttled in every minute for 5 minutes: retries are no longer absorbing it",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -338,7 +380,8 @@
    "datapoints_to_alarm": 1,
    "comparison": "GreaterThanThreshold",
    "threshold": 0.0,
-   "threshold_why": "any dropped event",
+   "threshold_why": "any dropped event is lost work",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -375,7 +418,8 @@
    "datapoints_to_alarm": 9,
    "comparison": "GreaterThanThreshold",
    "threshold": 240000.0,
-   "threshold_why": "80% of the 300s timeout configured in IaC",
+   "threshold_why": "80% of the 300s timeout in the IaC (your limit answer)",
+   "threshold_source": "derived",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -415,7 +459,8 @@
    "datapoints_to_alarm": 2,
    "comparison": "GreaterThanThreshold",
    "threshold": 1.5,
-   "threshold_why": "3x your stated baseline error rate 0.5%",
+   "threshold_why": "3x your normal error rate of 0.5%",
+   "threshold_source": "derived",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -453,6 +498,7 @@
    "comparison": "LessThanThreshold",
    "threshold": 1.0,
    "threshold_why": "no invocation in one schedule interval",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "breaching",
    "severity": "ticket",
@@ -489,7 +535,8 @@
    "datapoints_to_alarm": 5,
    "comparison": "GreaterThanOrEqualToThreshold",
    "threshold": 1.0,
-   "threshold_why": "any throttling for 5 minutes in a row",
+   "threshold_why": "throttled in every minute for 5 minutes: retries are no longer absorbing it",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -498,80 +545,6 @@
    "priority": 2,
    "reason": "Throttled invocations are rejected work: callers retry or drop it.",
    "action": "Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source.",
-   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
-   "aws_recommended": true
-  },
-  {
-   "id": "prod-orders-read-throttles",
-   "title": "prod-orders: read throttling",
-   "resource": "prod-orders",
-   "resource_id": "aws_dynamodb_table.orders",
-   "unit": null,
-   "retire_external": null,
-   "kind": "dynamodb_table",
-   "type": "metric",
-   "namespace": "AWS/DynamoDB",
-   "metric": "ReadThrottleEvents",
-   "stat": "Sum",
-   "denominator": null,
-   "dims": {
-    "TableName": {
-     "value": "prod-orders",
-     "owner": "aws_dynamodb_table.orders",
-     "owner_kind": "dynamodb_table"
-    }
-   },
-   "period": 60,
-   "evaluation_periods": 5,
-   "datapoints_to_alarm": 5,
-   "comparison": "GreaterThanThreshold",
-   "threshold": 10.0,
-   "threshold_why": "more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer",
-   "needs_review": true,
-   "treat_missing_data": "notBreaching",
-   "severity": "ticket",
-   "class": "cause",
-   "signal": "saturation",
-   "priority": 2,
-   "reason": "Sustained throttling turns into latency and errors once SDK retries run out.",
-   "action": "Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design.",
-   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
-   "aws_recommended": true
-  },
-  {
-   "id": "prod-orders-write-throttles",
-   "title": "prod-orders: write throttling",
-   "resource": "prod-orders",
-   "resource_id": "aws_dynamodb_table.orders",
-   "unit": null,
-   "retire_external": null,
-   "kind": "dynamodb_table",
-   "type": "metric",
-   "namespace": "AWS/DynamoDB",
-   "metric": "WriteThrottleEvents",
-   "stat": "Sum",
-   "denominator": null,
-   "dims": {
-    "TableName": {
-     "value": "prod-orders",
-     "owner": "aws_dynamodb_table.orders",
-     "owner_kind": "dynamodb_table"
-    }
-   },
-   "period": 60,
-   "evaluation_periods": 5,
-   "datapoints_to_alarm": 5,
-   "comparison": "GreaterThanThreshold",
-   "threshold": 10.0,
-   "threshold_why": "more than 10 throttled writes a minute for 5 minutes",
-   "needs_review": true,
-   "treat_missing_data": "notBreaching",
-   "severity": "ticket",
-   "class": "cause",
-   "signal": "saturation",
-   "priority": 2,
-   "reason": "Throttled writes are lost or delayed writes once retries run out.",
-   "action": "Find the hot partition or the capacity limit and adjust capacity or key design.",
    "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html",
    "aws_recommended": true
   },
@@ -621,13 +594,14 @@
    "burn_factor": 6.0,
    "threshold": 0.6,
    "threshold_why": "error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO",
+   "threshold_source": "derived",
    "needs_review": false,
    "comparison": "GreaterThanThreshold",
    "severity": "ticket",
    "class": "symptom",
    "signal": "errors",
    "priority": 0,
-   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error budget.",
+   "reason": "Users of 'Place and track orders' are getting errors fast enough to exhaust the error budget.",
    "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
    "source": "https://sre.google/workbook/alerting-on-slos/",
    "aws_recommended": false
@@ -658,6 +632,7 @@
    "comparison": "GreaterThanThreshold",
    "threshold": 0.0,
    "threshold_why": "any message in the dead-letter queue",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -668,9 +643,109 @@
    "action": "Read one message, fix the cause, then redrive the DLQ to the source queue.",
    "source": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html",
    "aws_recommended": false
+  },
+  {
+   "id": "prod-orders-dlq-near-retention",
+   "title": "prod-orders-dlq: messages close to expiring",
+   "resource": "prod-orders-dlq",
+   "resource_id": "aws_sqs_queue.orders_dlq",
+   "unit": null,
+   "retire_external": null,
+   "kind": "sqs_queue",
+   "type": "metric",
+   "namespace": "AWS/SQS",
+   "metric": "ApproximateAgeOfOldestMessage",
+   "stat": "Maximum",
+   "denominator": null,
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-dlq",
+     "owner": "aws_sqs_queue.orders_dlq",
+     "owner_kind": "sqs_queue"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 967680.0,
+   "threshold_why": "80% of the 1209600s retention period in the IaC (messages are deleted after it)",
+   "threshold_source": "derived",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Messages are about to be deleted by SQS unread. On a dead-letter queue this is the last chance to redrive them.",
+   "action": "Redrive or process the oldest messages now; if this is a DLQ, copy them out before they expire.",
+   "source": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-orders-queue-near-retention",
+   "title": "prod-orders-queue: messages close to expiring",
+   "resource": "prod-orders-queue",
+   "resource_id": "aws_sqs_queue.orders",
+   "unit": null,
+   "retire_external": null,
+   "kind": "sqs_queue",
+   "type": "metric",
+   "namespace": "AWS/SQS",
+   "metric": "ApproximateAgeOfOldestMessage",
+   "stat": "Maximum",
+   "denominator": null,
+   "dims": {
+    "QueueName": {
+     "value": "prod-orders-queue",
+     "owner": "aws_sqs_queue.orders",
+     "owner_kind": "sqs_queue"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 276480.0,
+   "threshold_why": "80% of the 345600s retention period in the IaC (messages are deleted after it)",
+   "threshold_source": "derived",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "symptom",
+   "signal": "errors",
+   "priority": 1,
+   "reason": "Messages are about to be deleted by SQS unread. On a dead-letter queue this is the last chance to redrive them.",
+   "action": "Redrive or process the oldest messages now; if this is a DLQ, copy them out before they expire.",
+   "source": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html",
+   "aws_recommended": false
   }
  ],
  "dropped_for_budget": [
+  {
+   "id": "prod-orders-read-throttles",
+   "title": "prod-orders: read throttling",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-orders-write-throttles",
+   "title": "prod-orders: write throttling",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-alerts-failed-to-redrive",
+   "title": "prod-alerts: failed deliveries not reaching the dead-letter queue",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-nightly-report-dlq-send-failed",
+   "title": "EventBridge rule prod-nightly-report: failed events not reaching the dead-letter queue",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
+  },
   {
    "id": "prod-nightly-report-failed-invocations",
    "title": "EventBridge rule prod-nightly-report: target invocation failed",
@@ -694,8 +769,15 @@
    "title": "prod-alerts: notifications failing",
    "severity": "ticket",
    "why": "over the alert budget of 15; kept on the dashboard"
+  },
+  {
+   "id": "prod-nightly-report-throttled",
+   "title": "EventBridge rule prod-nightly-report: rule throttled",
+   "severity": "ticket",
+   "why": "over the alert budget of 15; kept on the dashboard"
   }
  ],
+ "waiting": [],
  "skipped": [
   {
    "resource": "prod-orders-api",
@@ -963,6 +1045,13 @@
      "stat": "Sum",
      "signal": "errors",
      "applies_when": "invoked_async"
+    },
+    {
+     "metric": "AsyncEventAge",
+     "stat": "Maximum",
+     "unit": "Milliseconds",
+     "signal": "latency",
+     "applies_when": "invoked_async"
     }
    ]
   },
@@ -1040,6 +1129,16 @@
      "metric": "FailedInvocations",
      "stat": "Sum",
      "signal": "errors"
+    },
+    {
+     "metric": "ThrottledRules",
+     "stat": "Sum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "InvocationsSentToDlq",
+     "stat": "Sum",
+     "signal": "errors"
     }
    ]
   },
@@ -1059,7 +1158,27 @@
    },
    "metrics": [
     {
+     "metric": "NumberOfMessagesPublished",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfNotificationsDelivered",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
      "metric": "NumberOfNotificationsFailed",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "NumberOfNotificationsFilteredOut",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfNotificationsRedrivenToDlq",
      "stat": "Sum",
      "signal": "errors"
     }
@@ -1100,6 +1219,11 @@
      "metric": "NumberOfMessagesDeleted",
      "stat": "Sum",
      "signal": "traffic"
+    },
+    {
+     "metric": "ApproximateNumberOfMessagesNotVisible",
+     "stat": "Maximum",
+     "signal": "saturation"
     }
    ]
   },
@@ -1138,6 +1262,11 @@
      "metric": "NumberOfMessagesDeleted",
      "stat": "Sum",
      "signal": "traffic"
+    },
+    {
+     "metric": "ApproximateNumberOfMessagesNotVisible",
+     "stat": "Maximum",
+     "signal": "saturation"
     }
    ]
   }
@@ -1253,7 +1382,7 @@
    "cost": "low",
    "priority": 1,
    "reason": "Stripe is outside your IaC; its failures look like your errors.",
-   "suggested_alert": "Stripe error rate above 5% for 10 minutes (ticket)",
+   "suggested_alert": "Stripe error rate above the rate you agree with its owner, for 10 minutes (ticket)",
    "status": "suggested (not alerting until you accept it)"
   },
   {
@@ -1307,9 +1436,16 @@
      "GET /orders/{id}"
     ],
     "availability_pct": 99.9,
-    "latency_p99_ms": 800
+    "latency_ms": 800,
+    "latency_pct": 99
    }
   ],
+  "slo_window": "rolling_30d",
+  "error_budget_policy": "page",
+  "sla": {
+   "exists": true,
+   "availability_pct": 99.5
+  },
   "oncall": "24x7",
   "tooling": {
    "outputs": [
@@ -1341,7 +1477,18 @@
   "traffic_shape": {
    "shape": "spiky",
    "error_rate_pct": 0.5,
+   "client_error_rate_pct": 4,
    "p99_ms": 450
+  },
+  "capacity_limits": {
+   "cpu_pct": 80,
+   "memory_pct": 85,
+   "limit_warning_pct": 80,
+   "db_read_latency_ms": null
+  },
+  "async_failures": {
+   "idempotent": true,
+   "failure_rate_pct": 1
   },
   "dependencies": [
    "Stripe"
@@ -1463,11 +1610,11 @@
  ],
  "stage": "code",
  "file_hashes": {
-  "cloudwatch/alarms.yaml": "2943b972ee7a2e49c54b594dea2cec72a39e555b3bef26a4c33681b08f661c47",
-  "cloudwatch/dashboard.json": "655e89fe438902951565d02177a4510b8bb128aeecdfed58c337ed8db7d3aecb",
-  "prometheus/rules.yaml": "2664d39caa09f90550e0e1accc6f2ef6ee09a6abdd1e9685594e16e01a9395f6",
-  "prometheus/yace.yaml": "00364b56bbc284ef819f22276e59ba23a6db7a182ed899378183baebd8380e22",
+  "cloudwatch/alarms.yaml": "eb94596835ba8c404173d16452e3f044f9084f52859481cc266b4208771fac39",
+  "cloudwatch/dashboard.json": "34907b7dde1de7c9c53c8a2ec41ecfc68a8830c39b5237730b0b7aac6ce30b5d",
+  "prometheus/rules.yaml": "30361d86739d9895b71229ad4777269c3eb0709968a2931d684399f0e0c80a74",
+  "prometheus/yace.yaml": "7bd908759f6b498ee215531d215af64948b8c93e07f4607c4f52cf2aebf65791",
   "prometheus/alertmanager.yaml": "c4b08af98ac86e31f7c26a58e9b8d8263dd1b35a9a9ee8aaa7cc5fa48b76d8c2",
-  "grafana/dashboard.json": "cb0092216e2cc2ead2f9834809ff4017e590e51871438d130d3475bd9247c741"
+  "grafana/dashboard.json": "a7e788c51ab5bf6cc8cf604611164711799284204e7d654c0151e91f8367f33f"
  }
 }

@@ -1,7 +1,8 @@
 """Deterministic question selection over inventory facts and the question bank.
 
-The same inventory, hints and answers always give the same questions. Claude only phrases
-and explains them; it never adds, drops or reorders questions on its own.
+The same inventory, hints, evidence and answers always give the same questions. Claude only phrases
+and explains them; it never adds, drops or reorders questions on its own. There is no cap: every
+applicable question is asked, because a question left unasked leaves its alarms waiting.
 """
 
 from __future__ import annotations
@@ -14,10 +15,21 @@ import yaml
 from . import predicate
 
 DATA = Path(__file__).resolve().parents[2] / "data"
-ROUND1_CAP = 10
-FOLLOWUP_CAP = 5
 LAYER_ORDER = {"core": 0, "resource": 1, "governance": 2, "application": 3, "follow_up": 4}
 OPTIONAL = {"last_incident"}
+# Questions whose answers become thresholds: they never have a default.
+NUMERIC = {
+    "journeys",
+    "rto_rpo",
+    "queue_staleness",
+    "async_failures",
+    "scheduled_jobs",
+    "capacity_limits",
+    "traffic_shape",
+    "sla",
+    "error_baseline",
+    "sla_details",
+}
 
 
 def load_bank(path: Path | None = None) -> list[dict]:
@@ -29,8 +41,8 @@ def load_bank(path: Path | None = None) -> list[dict]:
         for key in ("id", "layer", "ask", "changes", "why"):
             if not q.get(key):
                 raise ValueError(f"question {q.get('id')}: missing {key}")
-        if "default" not in q and "default_from" not in q:
-            raise ValueError(f"question {q['id']}: needs default or default_from")
+        if q.get("default") is not None and q["id"] in NUMERIC:
+            raise ValueError(f"question {q['id']}: sets thresholds, so it may not have a default")
         if q.get("options"):
             opts = q["options"]
             if not 2 <= len(opts) <= 4:
@@ -40,7 +52,7 @@ def load_bank(path: Path | None = None) -> list[dict]:
             for o in opts:
                 if not all(o.get(k) is not None for k in ("value", "label", "description")):
                     raise ValueError(f"question {q['id']}: every option needs value, label and description")
-            if "default" in q and q["default"] not in [o["value"] for o in opts]:
+            if q.get("default") is not None and q["default"] not in [o["value"] for o in opts]:
                 raise ValueError(f"question {q['id']}: default is not one of the options")
         for fu in q.get("follow_ups") or []:
             if fu["ask_id"] not in ids:
@@ -60,8 +72,9 @@ def computed_default(name: str, facts: dict) -> Any:
                     "name": f"{ep['label']}: {label}",
                     "entrypoint": ep["label"],
                     "routes": routes,
-                    "availability_pct": 99.9,
-                    "latency_p99_ms": 1000,
+                    "availability_pct": None,
+                    "latency_ms": None,
+                    "latency_pct": None,
                 }
             )
         return out
@@ -90,7 +103,7 @@ def _render(q: dict, facts: dict) -> dict:
     if q.get("subject") == "envs":
         subjects = facts.get("envs", [])
     names = ", ".join(subjects[:4]) + (f" and {len(subjects) - 4} more" if len(subjects) > 4 else "")
-    default = computed_default(q["default_from"], facts) if q.get("default_from") else q["default"]
+    default = computed_default(q["default_from"], facts) if q.get("default_from") else q.get("default")
     rec = facts.get("platform") if q.get("default_from") == "dashboard_home" else None
     ask = q["ask"].replace("{resource}", names or "this stack")
     if rec:
@@ -105,6 +118,10 @@ def _render(q: dict, facts: dict) -> dict:
         "why": q["why"],
         "changes": q["changes"],
     }
+    found = [e for e in (facts.get("evidence") or []) if e.get("kind") in (q.get("evidence") or [])]
+    if found:
+        item["evidence"] = [{k: e.get(k) for k in ("cite", "quote", "kind", "value", "unit", "confidence")} for e in found[:6]]
+        item["confirm"] = True
     if q.get("options"):
         item["header"] = q["header"]
         item["options"] = _options(q["options"], default, rec)
@@ -119,7 +136,7 @@ def _options(options: list[dict], default: Any, rec: dict | None) -> list[dict]:
     out = []
     for o in options:
         item = {"value": o["value"], "label": o["label"], "description": o["description"]}
-        if o["value"] == default:
+        if default is not None and o["value"] == default:
             item["recommended"] = True
             item["label"] += " (Recommended)" if rec else " (default)"
             if rec:
@@ -128,11 +145,10 @@ def _options(options: list[dict], default: Any, rec: dict | None) -> list[dict]:
     return sorted(out, key=lambda i: not i.get("recommended"))
 
 
-def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None, cap: int = ROUND1_CAP) -> dict:
-    """Round 1: every applicable question, ranked, capped at 10. The rest use defaults.
+def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None) -> dict:
+    """Round 1: every applicable question, ranked by layer. No cap.
 
-    ``answered`` skips questions already settled (asked before the IaC was read); ``cap`` is
-    what is left of the round-1 budget of 10 after those."""
+    ``answered`` skips questions already settled (asked before the IaC was read)."""
     bank = bank or load_bank()
     answered = answered or {}
     applicable = []
@@ -142,23 +158,18 @@ def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = 
         if predicate.evaluate(q.get("applies_when"), facts):
             applicable.append((LAYER_ORDER[q["layer"]], q["id"] in OPTIONAL, idx, q))
     applicable.sort(key=lambda t: t[:3])
-    asked, assumed = [], []
-    for _, _, _, q in applicable:
-        item = _render(q, facts)
-        if q["id"] in answered:
-            continue
-        (asked if len(asked) < cap else assumed).append(item)
+    asked = [_render(q, facts) for _, _, _, q in applicable if q["id"] not in answered]
     return {
         "round": 1,
         "questions": asked,
-        "assumed_defaults": assumed,
         "not_applicable": sorted(q["id"] for q in bank if q["layer"] != "follow_up" and q["id"] not in {t[3]["id"] for t in applicable}),
         "inferred_from_iac": inferred(facts),
     }
 
 
 def follow_ups(answers: dict, bank: list[dict] | None = None, facts: dict | None = None) -> list[dict]:
-    """Round 2: follow-ups unlocked by answers, at most 5, never re-asking an answered id."""
+    """Follow-ups unlocked by answers, never re-asking an answered id. Call again after each round: a follow-up's
+    answer can unlock further follow-ups, and an answered id is never asked twice, so it always ends."""
     bank = bank or load_bank()
     by_id = {q["id"]: q for q in bank}
     out = []
@@ -175,7 +186,7 @@ def follow_ups(answers: dict, bank: list[dict] | None = None, facts: dict | None
                 hit = False
             if hit and fu["ask_id"] not in answers and fu["ask_id"] not in [o["id"] for o in out]:
                 out.append(_render(by_id[fu["ask_id"]], facts or {"subjects": {}}))
-    return out[:FOLLOWUP_CAP]
+    return out
 
 
 def inferred(facts: dict) -> list[str]:
@@ -204,7 +215,6 @@ def inferred(facts: dict) -> list[str]:
 
 
 def answers_template(selection: dict) -> dict:
-    """A ready-to-edit answers file: every asked and assumed question with its default."""
-    doc = {q["id"]: q["default"] for q in selection["questions"]}
-    doc.update({q["id"]: q["default"] for q in selection["assumed_defaults"]})
-    return doc
+    """A ready-to-edit answers file: every asked question, with its default where it has one (routing and
+    layout choices) and null where it has none (numbers: an unanswered one leaves its alarms waiting)."""
+    return {q["id"]: q["default"] for q in selection["questions"]}

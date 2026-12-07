@@ -8,7 +8,10 @@
 # Alarm fields
 #   metric/stat            CloudWatch metric name and statistic (pNN allowed)
 #   period, evaluation_periods, datapoints_to_alarm, comparison: CloudWatch alarm settings
-#   threshold              number, or {rule: ...} computed by scripts/gaugeloom/design.py
+#   threshold              {rule: ...} computed by scripts/gaugeloom/design.py from the IaC, the project documents
+#                          and the interview. No guessed numbers: a static value must say basis: definition (a
+#                          fact about the service, such as zero healthy targets) and count rules mean "any occurrence".
+#                          When the answer a rule needs is missing, the alarm waits for it (design "waiting").
 #   class                  symptom (users feel it) | cause (something users will feel later)
 #   imminent               cause alerts that are definite and about to hurt keep their severity
 #   severity               page | ticket at high criticality; policy may lower it
@@ -40,6 +43,7 @@ sources:
   eventbridge: &EVENTS https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
   stepfunctions: &SFN https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cw-metrics.html
   sns: &SNS https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
+  scheduler: &SCHED https://docs.aws.amazon.com/scheduler/latest/UserGuide/monitoring-cloudwatch.html
   aurora: &AURORA https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.AuroraMonitoring.Metrics.html
   aurora_dimensions: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/dimensions.html
   waf: &WAF https://docs.aws.amazon.com/waf/latest/developerguide/waf-metrics.html
@@ -67,6 +71,8 @@ kinds:
       - {metric: Duration, stat: p99, unit: Milliseconds, signal: latency}
       - {metric: ConcurrentExecutions, stat: Maximum, signal: saturation}
       - {metric: AsyncEventsDropped, stat: Sum, signal: errors, applies_when: "invoked_async"}
+      - {metric: AsyncEventAge, stat: Maximum, unit: Milliseconds, signal: latency, applies_when: "invoked_async"}
+      - {metric: IteratorAge, stat: Maximum, unit: Milliseconds, signal: latency, applies_when: "polls_stream"}
     alarms:
       - id: error_rate
         title: "{resource}: error rate above threshold"
@@ -98,7 +104,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanOrEqualToThreshold
-        threshold: {rule: static, value: 1, why: "any throttling for 5 minutes in a row", review: false}
+        threshold: {rule: static, value: 1, basis: definition, why: "throttled in every minute for 5 minutes: retries are no longer absorbing it"}
         class: cause
         signal: saturation
         severity: ticket
@@ -116,7 +122,7 @@ kinds:
         evaluation_periods: 15
         datapoints_to_alarm: 15
         comparison: GreaterThanThreshold
-        threshold: {rule: timeout_pct, pct: 0.8}
+        threshold: {rule: limit_pct, limit: timeout}
         class: cause
         signal: latency
         severity: ticket
@@ -133,7 +139,7 @@ kinds:
         evaluation_periods: 10
         datapoints_to_alarm: 10
         comparison: GreaterThanThreshold
-        threshold: {rule: reserved_concurrency_pct, pct: 0.9}
+        threshold: {rule: limit_pct, limit: reserved_concurrency}
         applies_when: "reserved_concurrency != null"
         class: cause
         signal: saturation
@@ -152,7 +158,7 @@ kinds:
         evaluation_periods: 1
         datapoints_to_alarm: 1
         comparison: GreaterThanThreshold
-        threshold: {rule: count, value: 0, why: "any dropped event"}
+        threshold: {rule: count, value: 0, why: "any dropped event is lost work"}
         applies_when: "invoked_async"
         class: symptom
         signal: errors
@@ -162,6 +168,44 @@ kinds:
         verified_note: "No recommended alarm exists; metric and dimensions are on the Lambda metrics page."
         reason: "Dropped asynchronous events are lost work with no error returned to anyone."
         action: "Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can."
+        source: *LAMBDA
+      - id: dead_letter_errors
+        title: "{resource}: events not reaching its dead-letter queue"
+        metric: DeadLetterErrors
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "a failed event that could not be parked is lost"}
+        applies_when: "has_dlq"
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "DeadLetterErrors counts failed attempts to send an asynchronous event to the DLQ (Lambda metrics page)."
+        reason: "The safety net is broken: failed events are dropped instead of parked for a replay."
+        action: "Check the function role can send to the DLQ, and that the queue or topic still exists."
+        source: *LAMBDA
+      - id: iterator_age
+        title: "{resource}: falling behind its stream"
+        metric: IteratorAge
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: stream_staleness}
+        applies_when: "polls_stream"
+        class: symptom
+        signal: latency
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "IteratorAge (milliseconds) is the age of the last record in the batch for DynamoDB, Kinesis and DocumentDB sources (Lambda metrics page)."
+        reason: "Records are waiting longer than you said is acceptable, and a stream drops records older than its retention."
+        action: "Check the function's errors (a failing batch blocks its shard) and raise parallelization or batch size."
         source: *LAMBDA
     tier2:
       - name: business_outcome_count
@@ -188,6 +232,7 @@ kinds:
       - {metric: ApproximateNumberOfMessagesVisible, stat: Average, signal: saturation}
       - {metric: NumberOfMessagesSent, stat: Sum, signal: traffic}
       - {metric: NumberOfMessagesDeleted, stat: Sum, signal: traffic}
+      - {metric: ApproximateNumberOfMessagesNotVisible, stat: Maximum, signal: saturation}
     alarms:
       - id: oldest_message_age
         title: "{resource}: oldest message too old"
@@ -227,6 +272,24 @@ kinds:
         reason: "Each message here is work that failed every retry."
         action: "Read one message, fix the cause, then redrive the DLQ to the source queue."
         source: *SQS
+      - id: near_retention
+        title: "{resource}: messages close to expiring"
+        metric: ApproximateAgeOfOldestMessage
+        stat: Maximum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: limit_pct, limit: retention}
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "SQS deletes messages older than the retention period set on the queue; the age metric is in seconds (SQS metrics page)."
+        reason: "Messages are about to be deleted by SQS unread. On a dead-letter queue this is the last chance to redrive them."
+        action: "Redrive or process the oldest messages now; if this is a DLQ, copy them out before they expire."
+        source: *SQS
     tier2:
       - name: backlog_per_consumer
         applies_when: "not is_dlq"
@@ -256,7 +319,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 10, why: "more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer", review: true}
+        threshold: {rule: count, value: 0, why: "throttled reads in every minute for 5 minutes: SDK retries are no longer absorbing them"}
         class: cause
         signal: saturation
         severity: ticket
@@ -273,7 +336,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 10, why: "more than 10 throttled writes a minute for 5 minutes", review: true}
+        threshold: {rule: count, value: 0, why: "throttled writes in every minute for 5 minutes: SDK retries are no longer absorbing them"}
         class: cause
         signal: saturation
         severity: ticket
@@ -314,7 +377,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: LessThanThreshold
-        threshold: {rule: storage_pct, pct: 0.1}
+        threshold: {rule: limit_pct, limit: storage}
         class: cause
         imminent: true
         signal: saturation
@@ -332,7 +395,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 90, why: "AWS recommended 90% sustained for 5 minutes"}
+        threshold: {rule: saturation, resource: cpu}
         class: cause
         signal: saturation
         severity: ticket
@@ -349,7 +412,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 0.02, why: "20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating", review: true}
+        threshold: {rule: db_latency, scale: 0.001}
         class: cause
         signal: latency
         severity: ticket
@@ -410,7 +473,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 90, why: "AWS recommended 90% sustained for 5 minutes (RDS CPUUtilization)"}
+        threshold: {rule: saturation, resource: cpu}
         class: cause
         signal: saturation
         severity: ticket
@@ -428,7 +491,7 @@ kinds:
         evaluation_periods: 2
         datapoints_to_alarm: 2
         comparison: LessThanOrEqualToThreshold
-        threshold: {rule: static, value: 0, why: "AWS recommended: uptime 0 means the writer is down"}
+        threshold: {rule: static, value: 0, basis: definition, why: "uptime 0 means the writer is down"}
         class: symptom
         signal: errors
         severity: page
@@ -452,6 +515,7 @@ kinds:
       - {metric: node_memory_utilization, stat: Average, unit: Percent, signal: saturation}
       - {metric: node_filesystem_utilization, stat: Maximum, unit: Percent, signal: saturation}
       - {metric: pod_cpu_utilization, stat: Average, unit: Percent, signal: saturation}
+      - {metric: apiserver_request_total_5xx, stat: Sum, signal: errors}
     alarms:
       - id: failed_nodes
         title: "{resource}: worker nodes failing"
@@ -461,7 +525,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanOrEqualToThreshold
-        threshold: {rule: static, value: 1, why: "a node with a failing condition for 5 minutes"}
+        threshold: {rule: static, value: 1, basis: definition, why: "a node with a failing condition for 5 minutes"}
         class: cause
         signal: errors
         severity: ticket
@@ -478,7 +542,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 5 minutes"}
+        threshold: {rule: saturation, resource: cpu}
         class: cause
         signal: saturation
         severity: ticket
@@ -495,7 +559,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 5 minutes"}
+        threshold: {rule: saturation, resource: memory}
         class: cause
         signal: saturation
         severity: ticket
@@ -504,6 +568,105 @@ kinds:
         reason: "Nodes near their memory limit start evicting pods."
         action: "Check pod memory requests against use; scale out pods or nodes."
         source: *REC
+
+  k8s_workload:
+    namespace: ContainerInsights
+    dimensions: {ClusterName: "prop:cluster:EKS cluster that runs the workload", Namespace: "prop:namespace", PodName: name}
+    applies_when: "container_insights != false"
+    skip_reason: "The EKS cluster in the IaC has no amazon-cloudwatch-observability add-on, so CloudWatch has no pod or workload metrics."
+    verified_note: "Workload metrics need Container Insights with enhanced observability (the add-on's default). PodName is the Deployment, StatefulSet or DaemonSet name."
+    source: *EKSCI
+    dashboard:
+      - {metric: status_replicas_available, stat: Minimum, signal: saturation}
+      - {metric: replicas_desired, stat: Maximum, signal: saturation}
+      - {metric: pod_cpu_utilization_over_pod_limit, stat: Maximum, unit: Percent, signal: saturation, applies_when: "cpu_limit"}
+      - {metric: pod_memory_utilization_over_pod_limit, stat: Maximum, unit: Percent, signal: saturation, applies_when: "memory_limit"}
+      - {metric: pod_number_of_container_restarts, stat: Sum, signal: errors}
+    alarms:
+      - id: replicas_unavailable
+        title: "{resource}: replicas unavailable"
+        metric: status_replicas_unavailable
+        stat: Minimum
+        period: 60
+        evaluation_periods: 10
+        datapoints_to_alarm: 10
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0, basis: definition, why: "at least one replica unavailable for 10 minutes in a row, longer than a rolling deploy"}
+        applies_when: "workload_kind != 'DaemonSet'"
+        class: symptom
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "Fewer replicas than asked for means less capacity and, at zero, an outage for this workload."
+        action: "kubectl describe the workload and its pods: look for Pending (no room on nodes), ImagePullBackOff or failing readiness probes."
+      - id: crash_loop
+        title: "{resource}: containers in a crash loop"
+        metric: pod_container_status_waiting_reason_crash_loop_back_off
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: static, value: 0, basis: definition, why: "a container waiting in CrashLoopBackOff for 5 minutes"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "A container that keeps crashing serves nothing and hides the error behind restarts."
+        action: "kubectl logs --previous on the crashing pod; check recent config, secret or image changes."
+      - id: cpu_over_limit
+        title: "{resource}: CPU near the pod limit"
+        metric: pod_cpu_utilization_over_pod_limit
+        stat: Maximum
+        period: 60
+        evaluation_periods: 10
+        datapoints_to_alarm: 10
+        comparison: GreaterThanThreshold
+        threshold: {rule: saturation, resource: cpu}
+        applies_when: "cpu_limit"
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 3
+        aws_recommended: false
+        reason: "A pod at its CPU limit is throttled by the kernel, so requests slow down before anything fails."
+        action: "Raise the CPU limit or add replicas; check whether the HPA is already at its ceiling."
+      - id: memory_over_limit
+        title: "{resource}: memory near the pod limit"
+        metric: pod_memory_utilization_over_pod_limit
+        stat: Maximum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: saturation, resource: memory}
+        applies_when: "memory_limit"
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "A pod that reaches its memory limit is killed (OOMKilled) and restarts, dropping its in-flight work."
+        action: "Look for a leak in the pod's memory graph; raise the limit if the working set grew for a known reason."
+      - id: hpa_at_ceiling
+        title: "{resource}: autoscaler at its maximum"
+        metric: replicas_desired
+        stat: Minimum
+        period: 60
+        evaluation_periods: 15
+        datapoints_to_alarm: 15
+        comparison: GreaterThanOrEqualToThreshold
+        threshold: {rule: iac_prop, prop: hpa_max, why: "maxReplicas of the autoscaler in the manifests"}
+        applies_when: "hpa_max != null"
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        reason: "At its maximum the autoscaler cannot add capacity, so more load turns straight into latency and errors."
+        action: "Raise maxReplicas if the nodes have room; otherwise scale the node group first."
 
   waf_web_acl:
     namespace: AWS/WAFV2
@@ -534,7 +697,7 @@ kinds:
         evaluation_periods: 1
         datapoints_to_alarm: 1
         comparison: LessThanOrEqualToThreshold
-        threshold: {rule: static, value: 44, why: "AWS recommended: 44 days leaves time to act if automatic renewal fails"}
+        threshold: {rule: static, value: 44, basis: definition, why: "ACM starts managed renewal well before expiry; 44 days left means renewal has not happened and there is still time to act"}
         class: cause
         signal: saturation
         severity: ticket
@@ -562,7 +725,7 @@ kinds:
         evaluation_periods: 15
         datapoints_to_alarm: 15
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 0, why: "AWS recommended: any port allocation error for 15 minutes"}
+        threshold: {rule: count, value: 0, why: "any port allocation error drops new connections"}
         class: cause
         signal: errors
         severity: ticket
@@ -620,7 +783,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: latency_target, default_ms: 1000, scale: 0.001}
+        threshold: {rule: latency_target, scale: 0.001}
         superseded_by_slo: true
         class: symptom
         signal: latency
@@ -667,7 +830,7 @@ kinds:
         evaluation_periods: 2
         datapoints_to_alarm: 2
         comparison: LessThanThreshold
-        threshold: {rule: static, value: 1, why: "zero healthy targets for 2 minutes is an outage"}
+        threshold: {rule: static, value: 1, basis: definition, why: "zero healthy targets for 2 minutes is an outage"}
         treat_missing_data: breaching
         class: symptom
         signal: errors
@@ -687,7 +850,7 @@ kinds:
         evaluation_periods: 10
         datapoints_to_alarm: 10
         comparison: GreaterThanOrEqualToThreshold
-        threshold: {rule: static, value: 1, why: "at least one target unhealthy for 10 minutes"}
+        threshold: {rule: static, value: 1, basis: definition, why: "a target unhealthy for 10 minutes has not recovered on its own"}
         class: cause
         signal: errors
         severity: ticket
@@ -724,7 +887,7 @@ kinds:
         evaluation_periods: 3
         datapoints_to_alarm: 3
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 0.05, why: "AWS recommended: 5% of requests (Average of 5XXError is the error rate)"}
+        threshold: {rule: error_rate_pct, scale: 0.01}
         superseded_by_slo: true
         class: symptom
         signal: errors
@@ -742,7 +905,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanOrEqualToThreshold
-        threshold: {rule: latency_target, default_ms: 2500}
+        threshold: {rule: latency_target}
         superseded_by_slo: true
         class: symptom
         signal: latency
@@ -760,7 +923,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 0.05, why: "AWS recommended: 5% of requests"}
+        threshold: {rule: client_error_rate_pct, scale: 0.01}
         class: cause
         signal: errors
         severity: ticket
@@ -796,7 +959,7 @@ kinds:
       - {metric: Latency, stat: p99, unit: Milliseconds, signal: latency}
     alarms:
       - id: server_error_rate
-        title: "{resource}: 5xx error rate above 5%"
+        title: "{resource}: 5xx error rate above threshold"
         type: ratio
         metric: 5xx
         stat: Sum
@@ -805,7 +968,7 @@ kinds:
         evaluation_periods: 3
         datapoints_to_alarm: 3
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 5, why: "AWS recommended 5% of requests"}
+        threshold: {rule: error_rate_pct}
         superseded_by_slo: true
         class: symptom
         signal: errors
@@ -834,7 +997,7 @@ kinds:
         evaluation_periods: 3
         datapoints_to_alarm: 3
         comparison: LessThanThreshold
-        threshold: {rule: static, value: 1, why: "zero live tasks means the service is down"}
+        threshold: {rule: static, value: 1, basis: definition, why: "zero live tasks means the service is down"}
         treat_missing_data: breaching
         class: symptom
         signal: errors
@@ -854,7 +1017,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: saturation, pct: 80, pct_high_peak: 70}
+        threshold: {rule: saturation, resource: cpu}
         class: cause
         signal: saturation
         severity: ticket
@@ -871,7 +1034,7 @@ kinds:
         evaluation_periods: 5
         datapoints_to_alarm: 5
         comparison: GreaterThanThreshold
-        threshold: {rule: saturation, pct: 80, pct_high_peak: 80}
+        threshold: {rule: saturation, resource: memory}
         class: cause
         signal: saturation
         severity: ticket
@@ -907,7 +1070,7 @@ kinds:
         evaluation_periods: 2
         datapoints_to_alarm: 2
         comparison: GreaterThanOrEqualToThreshold
-        threshold: {rule: static, value: 1, why: "AWS recommended: the metric is 1 when a check fails"}
+        threshold: {rule: static, value: 1, basis: definition, why: "the metric is 1 when a status check fails"}
         class: cause
         imminent: true
         signal: errors
@@ -925,7 +1088,7 @@ kinds:
         evaluation_periods: 3
         datapoints_to_alarm: 3
         comparison: GreaterThanThreshold
-        threshold: {rule: static, value: 80, why: "AWS recommended 80% for 15 minutes"}
+        threshold: {rule: saturation, resource: cpu}
         class: cause
         signal: saturation
         severity: ticket
@@ -945,11 +1108,13 @@ kinds:
   event_rule:
     namespace: AWS/Events
     dimensions: {RuleName: name}
-    applies_when: "schedule != null"
     source: *EVENTS
     dashboard:
       - {metric: Invocations, stat: Sum, signal: traffic}
       - {metric: FailedInvocations, stat: Sum, signal: errors}
+      - {metric: MatchedEvents, stat: Sum, signal: traffic, applies_when: "schedule == null"}
+      - {metric: ThrottledRules, stat: Sum, signal: saturation}
+      - {metric: InvocationsSentToDlq, stat: Sum, signal: errors}
     alarms:
       - id: missed_run
         title: "{resource}: scheduled run missed"
@@ -960,7 +1125,8 @@ kinds:
         evaluation_periods: 1
         datapoints_to_alarm: 1
         comparison: LessThanThreshold
-        threshold: {rule: static, value: 1, why: "no invocation in one schedule interval"}
+        threshold: {rule: static, value: 1, basis: definition, why: "no invocation in one schedule interval"}
+        applies_when: "schedule != null"
         treat_missing_data: breaching
         severity_from: scheduled_jobs
         class: symptom
@@ -989,6 +1155,71 @@ kinds:
         reason: "EventBridge could not invoke the target, usually a permission or a deleted target."
         action: "Check the target's resource policy and that it still exists."
         source: *EVENTS
+      - id: dlq_send_failed
+        title: "{resource}: failed events not reaching the dead-letter queue"
+        metric: InvocationsFailedToBeSentToDlq
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "a failed event that could not be parked is lost"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "Sent only when non-zero, RuleName dimension (EventBridge monitoring page). Rules on a custom bus also carry EventBusName; check the dimension set in the console for those."
+        reason: "Events that failed delivery could not be moved to the dead-letter queue, so they are gone."
+        action: "Check the DLQ's access policy (permissions errors are the usual cause), that it exists, and the event size."
+        source: *EVENTS
+      - id: throttled
+        title: "{resource}: rule throttled"
+        metric: ThrottledRules
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "throttled in every minute for 5 minutes: deliveries are falling behind"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 3
+        aws_recommended: false
+        reason: "The account's invocation rate quota is delaying deliveries for this rule."
+        action: "Check the Invocations throttle limit quota and request an increase, or spread the load."
+        source: *EVENTS
+
+  schedule:
+    namespace: AWS/Scheduler
+    dimensions: {ScheduleGroup: "prop:group:the schedule group name (default when none is set)"}
+    source: *SCHED
+    dashboard:
+      - {metric: InvocationAttemptCount, stat: Sum, signal: traffic}
+      - {metric: TargetErrorCount, stat: Sum, signal: errors}
+      - {metric: InvocationThrottleCount, stat: Sum, signal: saturation}
+      - {metric: InvocationDroppedCount, stat: Sum, signal: errors}
+    alarms:
+      - id: invocations_dropped
+        title: "{resource}: scheduled invocations dropped"
+        metric: InvocationDroppedCount
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "a dropped invocation is a run that never happened"}
+        severity_from: scheduled_jobs
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "EventBridge Scheduler publishes per schedule group only (dimension ScheduleGroup), so schedules in one group share this alarm."
+        reason: "The scheduler gave up on a run after its retry policy was exhausted."
+        action: "Read TargetErrorCount and the target's own errors; run the job by hand if the window matters."
+        source: *SCHED
 
   state_machine:
     namespace: AWS/States
@@ -998,6 +1229,10 @@ kinds:
       - {metric: ExecutionsFailed, stat: Sum, signal: errors}
       - {metric: ExecutionsTimedOut, stat: Sum, signal: errors}
       - {metric: ExecutionThrottled, stat: Sum, signal: saturation}
+      - {metric: ExecutionsStarted, stat: Sum, signal: traffic}
+      - {metric: ExecutionsSucceeded, stat: Sum, signal: traffic}
+      - {metric: ExecutionsAborted, stat: Sum, signal: errors}
+      - {metric: ExecutionTime, stat: p99, unit: Milliseconds, signal: latency}
     alarms:
       - id: executions_failed
         title: "{resource}: executions failing"
@@ -1016,13 +1251,53 @@ kinds:
         reason: "A failed workflow is unfinished business work."
         action: "Open the failed execution's event history to find the failing state."
         source: *SFN
+      - id: executions_timed_out
+        title: "{resource}: executions timing out"
+        metric: ExecutionsTimedOut
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "any execution that hit its timeout"}
+        class: symptom
+        signal: errors
+        severity: ticket
+        priority: 1
+        aws_recommended: false
+        verified_note: "ExecutionsTimedOut with the StateMachineArn dimension (Step Functions metrics page); AWS suggests it as a baseline metric."
+        reason: "A workflow ran out of time, so its work is unfinished and no failure was raised by a state."
+        action: "Find the slow state in the execution history: a stuck task token, a slow downstream, or a timeout set too low."
+        source: *SFN
+      - id: execution_throttled
+        title: "{resource}: state transitions throttled"
+        metric: ExecutionThrottled
+        stat: Sum
+        period: 60
+        evaluation_periods: 5
+        datapoints_to_alarm: 5
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "throttled in every minute for 5 minutes: workflows are slowing down"}
+        class: cause
+        signal: saturation
+        severity: ticket
+        priority: 3
+        aws_recommended: false
+        verified_note: "Emitted only when throttling happens (Step Functions metrics page)."
+        reason: "State transitions are being throttled, so every running workflow slows down."
+        action: "Check the state transition quota; consider Express workflows or fewer, larger states."
+        source: *SFN
 
   sns_topic:
     namespace: AWS/SNS
     dimensions: {TopicName: name}
     source: *SNS
     dashboard:
+      - {metric: NumberOfMessagesPublished, stat: Sum, signal: traffic}
+      - {metric: NumberOfNotificationsDelivered, stat: Sum, signal: traffic}
       - {metric: NumberOfNotificationsFailed, stat: Sum, signal: errors}
+      - {metric: NumberOfNotificationsFilteredOut, stat: Sum, signal: traffic}
+      - {metric: NumberOfNotificationsRedrivenToDlq, stat: Sum, signal: errors}
     alarms:
       - id: notifications_failed
         title: "{resource}: notifications failing"
@@ -1042,6 +1317,24 @@ kinds:
         reason: "Subscribers, possibly including your alerting, are missing messages."
         action: "Check the failing subscription's endpoint and the topic's delivery logs."
         source: *SNS
+      - id: failed_to_redrive
+        title: "{resource}: failed deliveries not reaching the dead-letter queue"
+        metric: NumberOfNotificationsFailedToRedriveToDlq
+        stat: Sum
+        period: 300
+        evaluation_periods: 1
+        datapoints_to_alarm: 1
+        comparison: GreaterThanThreshold
+        threshold: {rule: count, value: 0, why: "a failed message that could not be parked is lost"}
+        class: cause
+        signal: errors
+        severity: ticket
+        priority: 2
+        aws_recommended: false
+        verified_note: "NumberOfNotificationsFailedToRedriveToDlq, TopicName dimension, Sum (SNS metrics page)."
+        reason: "Messages that failed delivery could not be moved to the subscription's dead-letter queue, so they are gone."
+        action: "Check the DLQ's access policy allows the topic to send, and that the queue still exists."
+        source: *SNS
 
 # Plain-language description of every mapped metric, for metrics-and-alerts.md and the
 # dashboard preview. Keyed "<namespace> <metric>"; check.py fails when one is missing.
@@ -1052,7 +1345,6 @@ not_monitored:
   apigw_stage: "Watched through its API (the Stage dimension)."
   ecs_cluster: "Watched through its services."
   scalable_target: "Scaling settings, no metrics of its own."
-  schedule: "EventBridge Scheduler metrics are not in the map yet."
   autoscaling_group: "Watched through its instances or target group."
   network_load_balancer: "Network Load Balancer metrics are not in the map yet."
   prometheus_workspace: "Observability tooling, not a workload."
@@ -1062,7 +1354,7 @@ display:
   groups:
     - {id: edge, title: "Edge", sub: "what users reach first", kinds: [apigw_rest_api, apigw_v2_api, apigw_stage, waf_web_acl, acm_certificate, route53_health_check]}
     - {id: traffic, title: "Load balancing", sub: "", kinds: [load_balancer, network_load_balancer, target_group]}
-    - {id: compute, title: "Compute", sub: "where the code runs", kinds: [eks_cluster, eks_node_group, ecs_service, ecs_cluster, lambda_function, ec2_instance, autoscaling_group, scalable_target]}
+    - {id: compute, title: "Compute", sub: "where the code runs", kinds: [eks_cluster, eks_node_group, k8s_workload, ecs_service, ecs_cluster, lambda_function, ec2_instance, autoscaling_group, scalable_target]}
     - {id: data, title: "Data", sub: "", kinds: [rds_cluster, rds_instance, rds_global_cluster, dynamodb_table]}
     - {id: messaging, title: "Messaging and workflows", sub: "", kinds: [sqs_queue, sns_topic, event_rule, schedule, state_machine]}
     - {id: network, title: "Network", sub: "", kinds: [nat_gateway]}
@@ -1078,6 +1370,7 @@ display:
     target_group: "Target group"
     eks_cluster: "EKS cluster"
     eks_node_group: "EKS node group"
+    k8s_workload: "Kubernetes workload"
     ecs_service: "ECS service"
     ecs_cluster: "ECS cluster"
     lambda_function: "Lambda function"
@@ -1128,6 +1421,14 @@ about:
   "ContainerInsights node_memory_utilization": "Share of node memory in use across the cluster, in percent."
   "ContainerInsights node_filesystem_utilization": "Share of node disk in use, in percent; full disks make Kubernetes evict pods."
   "ContainerInsights pod_cpu_utilization": "CPU the pods use, as a percent of node capacity."
+  "ContainerInsights apiserver_request_total_5xx": "Requests to the Kubernetes API server that returned a 5xx error. Control plane trouble."
+  "ContainerInsights status_replicas_available": "Replicas of the workload that are ready and serving."
+  "ContainerInsights replicas_desired": "Replicas the workload asks for; with an autoscaler, what it currently wants."
+  "ContainerInsights status_replicas_unavailable": "Replicas of the workload that are not available. Above zero for long means missing capacity."
+  "ContainerInsights pod_container_status_waiting_reason_crash_loop_back_off": "Containers of the workload waiting in CrashLoopBackOff."
+  "ContainerInsights pod_cpu_utilization_over_pod_limit": "CPU the pods use as a percent of their CPU limit; near 100 the kernel throttles them."
+  "ContainerInsights pod_memory_utilization_over_pod_limit": "Memory the pods use as a percent of their memory limit; at 100 they are OOMKilled."
+  "ContainerInsights pod_number_of_container_restarts": "Container restarts in the workload's pods."
   "AWS/WAFV2 AllowedRequests": "Web requests the web ACL let through."
   "AWS/WAFV2 BlockedRequests": "Web requests the web ACL blocked. A jump is an attack, or a rule now blocking real users."
   "AWS/CertificateManager DaysToExpiry": "Days until the certificate expires. ACM renews DNS-validated certificates from 60 days before expiry."
@@ -1162,3 +1463,24 @@ about:
   "AWS/States ExecutionsTimedOut": "State machine executions that timed out."
   "AWS/States ExecutionThrottled": "State transitions throttled by Step Functions quotas."
   "AWS/SNS NumberOfNotificationsFailed": "Messages SNS could not deliver to a subscriber after retries."
+  "AWS/Lambda AsyncEventAge": "Time an asynchronous event waited in Lambda's internal queue before running, in milliseconds. Grows with retries and throttling."
+  "AWS/Lambda IteratorAge": "Age of the last record in a batch read from a stream (DynamoDB, Kinesis), in milliseconds. How far the function lags behind the stream."
+  "AWS/Lambda DeadLetterErrors": "Failed attempts to send an asynchronous event to the function's dead-letter queue."
+  "AWS/SQS ApproximateNumberOfMessagesNotVisible": "Messages received by a consumer but not yet deleted (in flight)."
+  "AWS/SNS NumberOfMessagesPublished": "Messages published to the topic. Producer traffic."
+  "AWS/SNS NumberOfNotificationsDelivered": "Messages delivered to subscribers that accepted them."
+  "AWS/SNS NumberOfNotificationsFilteredOut": "Messages rejected by subscription filter policies. Not an error, but a sudden change means a producer or filter changed."
+  "AWS/SNS NumberOfNotificationsRedrivenToDlq": "Failed deliveries moved to a subscription's dead-letter queue."
+  "AWS/SNS NumberOfNotificationsFailedToRedriveToDlq": "Failed deliveries that could not be moved to the dead-letter queue, and so are lost."
+  "AWS/Events MatchedEvents": "Events that matched the rule's pattern. Traffic into the rule."
+  "AWS/Events ThrottledRules": "Times the rule's invocations were throttled by the account quota, delaying delivery."
+  "AWS/Events InvocationsSentToDlq": "Events moved to the rule target's dead-letter queue after failing."
+  "AWS/Events InvocationsFailedToBeSentToDlq": "Failed events that could not be moved to the dead-letter queue, and so are lost."
+  "AWS/Scheduler InvocationAttemptCount": "Attempts to invoke the targets of the schedules in the group."
+  "AWS/Scheduler TargetErrorCount": "Invocations where the target returned an error."
+  "AWS/Scheduler InvocationThrottleCount": "Invocations the scheduler throttled because the account quota was exceeded."
+  "AWS/Scheduler InvocationDroppedCount": "Invocations the scheduler gave up on after the retry policy ran out. Runs that never happened."
+  "AWS/States ExecutionsStarted": "Workflow executions started. Traffic into the state machine."
+  "AWS/States ExecutionsSucceeded": "Workflow executions that finished successfully."
+  "AWS/States ExecutionsAborted": "Workflow executions stopped or terminated, usually by a person or a deploy."
+  "AWS/States ExecutionTime": "Time from the start to the end of an execution, in milliseconds."

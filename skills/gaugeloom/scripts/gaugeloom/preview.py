@@ -395,12 +395,17 @@ def preview_html(design: dict, mmap: dict) -> str:
     if design["journeys"]:
         out.append("<h2>User journeys <span class='sub'>SLOs</span></h2><div class='row'>")
         for j in design["journeys"]:
-            minutes = round((100 - j["availability_pct"]) / 100 * 30 * 24 * 60)
+            days = (design.get("service_levels") or {}).get("window_days", 30)
+            minutes = round((100 - j["availability_pct"]) / 100 * days * 24 * 60)
             slo = [a for a in design["alerts"] if a["type"] == "slo_burn" and a["resource"] == j["resource"]]
             alert = min(slo, key=lambda a: ["page", "ticket", "digest"].index(a["severity"])) if slo else None
             desc = (
-                f'<p class="desc">{j["availability_pct"]}% availability: {minutes} minutes of error budget per 30 days'
-                + (f"; p99 latency target {j['latency_p99_ms']} ms" if j.get("latency_p99_ms") else "")
+                f'<p class="desc">{j["availability_pct"]}% availability: {minutes} minutes of error budget per {days} days'
+                + (
+                    f"; {j['latency_pct']:g}% of requests under {j['latency_ms']} ms"
+                    if j.get("latency_ms") and j.get("latency_pct")
+                    else ""
+                )
                 + ".</p>"
             )
             body = (
@@ -503,7 +508,7 @@ def catalog_md(design: dict, mmap: dict) -> str:
             w("- **Signal:** SLO error-budget burn rate (composite of a long and a short window)  ")
         w(
             f"- **Fires when:** {_fmt(a)} ({a['threshold_why']})"
-            + (" - review after two weeks of data" if a.get("needs_review") else "")
+            + (f" - {a['threshold_source']}" if a.get("threshold_source") else "")
             + "  "
         )
         w(f"- **Why it exists:** {a['reason']}  ")

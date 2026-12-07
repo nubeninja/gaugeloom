@@ -36,7 +36,9 @@
     }
    },
    "availability_pct": 99.9,
-   "latency_p99_ms": 800,
+   "latency_ms": 800,
+   "latency_pct": 99,
+   "latency_stat": "p99",
    "routes": [],
    "slo": {
     "mode": "ratio",
@@ -60,6 +62,34 @@
    }
   }
  ],
+ "service_levels": {
+  "journeys": [
+   {
+    "journey": "Browse and buy",
+    "entrypoint": "prod-web-alb",
+    "sli": {
+     "availability": "good requests / all requests at prod-web-alb, where bad = HTTPCode_Target_5XX_Count + HTTPCode_ELB_5XX_Count and all = RequestCount",
+     "latency": "share of requests at prod-web-alb faster than 800 ms (TargetResponseTime)"
+    },
+    "slo": {
+     "availability_pct": 99.9,
+     "latency": {
+      "threshold_ms": 800,
+      "pct": 99
+     },
+     "window": "rolling_28d",
+     "error_budget_minutes": 40.3
+    },
+    "sla": null
+   }
+  ],
+  "sla": {
+   "exists": false
+  },
+  "window_days": 28,
+  "error_budget_policy": "freeze_deploys",
+  "warnings": []
+ },
  "alerts": [
   {
    "id": "prod-db-free-storage-low",
@@ -85,8 +115,9 @@
    "evaluation_periods": 5,
    "datapoints_to_alarm": 5,
    "comparison": "LessThanThreshold",
-   "threshold": 21474836480.0,
-   "threshold_why": "10% of 200 GiB allocated in IaC",
+   "threshold": 42949672960.0,
+   "threshold_why": "less than 20% of the 200 GiB allocated in the IaC is free (80% used, your limit answer)",
+   "threshold_source": "derived",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "page",
@@ -129,6 +160,7 @@
    "comparison": "LessThanThreshold",
    "threshold": 1.0,
    "threshold_why": "zero live tasks means the service is down",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "breaching",
    "severity": "page",
@@ -142,7 +174,7 @@
   },
   {
    "id": "prod-web-alb-slo-burn-fast",
-   "title": "Browse and buy: error budget burning 14.4x too fast",
+   "title": "Browse and buy: error budget burning 13.44x too fast",
    "resource": "prod-web-alb",
    "resource_id": "aws_lb.web",
    "kind": "load_balancer",
@@ -180,17 +212,18 @@
    "availability_pct": 99.9,
    "long_window_s": 3600,
    "short_window_s": 300,
-   "burn_factor": 14.4,
-   "threshold": 1.44,
-   "threshold_why": "error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO",
+   "burn_factor": 13.44,
+   "threshold": 1.344,
+   "threshold_why": "error ratio above 1.344% in both the 1h and 5m windows spends 2% of a 28-day budget in 1 hour for a 99.9% SLO",
+   "threshold_source": "derived",
    "needs_review": false,
    "comparison": "GreaterThanThreshold",
    "severity": "page",
    "class": "symptom",
    "signal": "errors",
    "priority": 0,
-   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.",
-   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy).",
    "source": "https://sre.google/workbook/alerting-on-slos/",
    "aws_recommended": false
   },
@@ -218,7 +251,8 @@
    "datapoints_to_alarm": 3,
    "comparison": "GreaterThanThreshold",
    "threshold": 0.8,
-   "threshold_why": "your p99 target of 800 ms for 15 minutes",
+   "threshold_why": "your target: 99% of requests under 800 ms, held for 15 minutes",
+   "threshold_source": "answer",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "page",
@@ -265,6 +299,7 @@
    "comparison": "LessThanThreshold",
    "threshold": 1.0,
    "threshold_why": "zero healthy targets for 2 minutes is an outage",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "breaching",
    "severity": "page",
@@ -301,8 +336,9 @@
    "datapoints_to_alarm": 5,
    "comparison": "GreaterThanThreshold",
    "threshold": 0.02,
-   "threshold_why": "20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating",
-   "needs_review": true,
+   "threshold_why": "20 ms per read, your answer",
+   "threshold_source": "answer",
+   "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
    "class": "cause",
@@ -342,8 +378,9 @@
    "evaluation_periods": 5,
    "datapoints_to_alarm": 5,
    "comparison": "GreaterThanThreshold",
-   "threshold": 70.0,
-   "threshold_why": "70% so scaling has headroom for a 3x peak",
+   "threshold": 75.0,
+   "threshold_why": "75% cpu, where you said users start to feel it",
+   "threshold_source": "answer",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -384,8 +421,9 @@
    "evaluation_periods": 5,
    "datapoints_to_alarm": 5,
    "comparison": "GreaterThanThreshold",
-   "threshold": 80.0,
-   "threshold_why": "80% so scaling has headroom for a 3x peak",
+   "threshold": 85.0,
+   "threshold_why": "85% memory, where you said users start to feel it",
+   "threshold_source": "answer",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -425,6 +463,7 @@
    "comparison": "GreaterThanThreshold",
    "threshold": 0.0,
    "threshold_why": "any rejected connection on 3 of 5 minutes",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -438,7 +477,7 @@
   },
   {
    "id": "prod-web-alb-slo-burn-slow",
-   "title": "Browse and buy: error budget burning 6.0x too fast",
+   "title": "Browse and buy: error budget burning 5.6x too fast",
    "resource": "prod-web-alb",
    "resource_id": "aws_lb.web",
    "kind": "load_balancer",
@@ -476,18 +515,57 @@
    "availability_pct": 99.9,
    "long_window_s": 21600,
    "short_window_s": 1800,
-   "burn_factor": 6.0,
-   "threshold": 0.6,
-   "threshold_why": "error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO",
+   "burn_factor": 5.6,
+   "threshold": 0.56,
+   "threshold_why": "error ratio above 0.56% in both the 6h and 30m windows spends 5% of a 28-day budget in 6 hours for a 99.9% SLO",
+   "threshold_source": "derived",
    "needs_review": false,
    "comparison": "GreaterThanThreshold",
    "severity": "ticket",
    "class": "symptom",
    "signal": "errors",
    "priority": 0,
-   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.",
-   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
+   "reason": "Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget.",
+   "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy).",
    "source": "https://sre.google/workbook/alerting-on-slos/",
+   "aws_recommended": false
+  },
+  {
+   "id": "prod-web-alerts-failed-to-redrive",
+   "title": "prod-web-alerts: failed deliveries not reaching the dead-letter queue",
+   "resource": "prod-web-alerts",
+   "resource_id": "aws_sns_topic.alerts",
+   "unit": null,
+   "retire_external": null,
+   "kind": "sns_topic",
+   "type": "metric",
+   "namespace": "AWS/SNS",
+   "metric": "NumberOfNotificationsFailedToRedriveToDlq",
+   "stat": "Sum",
+   "denominator": null,
+   "dims": {
+    "TopicName": {
+     "value": "prod-web-alerts",
+     "owner": "aws_sns_topic.alerts",
+     "owner_kind": "sns_topic"
+    }
+   },
+   "period": 300,
+   "evaluation_periods": 1,
+   "datapoints_to_alarm": 1,
+   "comparison": "GreaterThanThreshold",
+   "threshold": 0.0,
+   "threshold_why": "a failed message that could not be parked is lost",
+   "threshold_source": "definition",
+   "needs_review": false,
+   "treat_missing_data": "notBreaching",
+   "severity": "ticket",
+   "class": "cause",
+   "signal": "errors",
+   "priority": 2,
+   "reason": "Messages that failed delivery could not be moved to the subscription's dead-letter queue, so they are gone.",
+   "action": "Check the DLQ's access policy allows the topic to send, and that the queue still exists.",
+   "source": "https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html",
    "aws_recommended": false
   },
   {
@@ -516,6 +594,7 @@
    "comparison": "GreaterThanThreshold",
    "threshold": 0.0,
    "threshold_why": "any failed delivery",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -561,7 +640,8 @@
    "datapoints_to_alarm": 10,
    "comparison": "GreaterThanOrEqualToThreshold",
    "threshold": 1.0,
-   "threshold_why": "at least one target unhealthy for 10 minutes",
+   "threshold_why": "a target unhealthy for 10 minutes has not recovered on its own",
+   "threshold_source": "definition",
    "needs_review": false,
    "treat_missing_data": "notBreaching",
    "severity": "ticket",
@@ -575,6 +655,7 @@
   }
  ],
  "dropped_for_budget": [],
+ "waiting": [],
  "skipped": [
   {
    "resource": "prod-web-alb",
@@ -787,7 +868,27 @@
    },
    "metrics": [
     {
+     "metric": "NumberOfMessagesPublished",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfNotificationsDelivered",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
      "metric": "NumberOfNotificationsFailed",
+     "stat": "Sum",
+     "signal": "errors"
+    },
+    {
+     "metric": "NumberOfNotificationsFilteredOut",
+     "stat": "Sum",
+     "signal": "traffic"
+    },
+    {
+     "metric": "NumberOfNotificationsRedrivenToDlq",
      "stat": "Sum",
      "signal": "errors"
     }
@@ -929,7 +1030,10 @@
   }
  },
  "risks": [],
- "assumptions": [],
+ "assumptions": [
+  "deploy_cadence: {\"cadence\": \"weekly\", \"markers\": true}",
+  "last_incident: {\"incident\": null, \"noisiest_alert\": null}"
+ ],
  "notes": [],
  "inferred_from_iac": [
   "database Multi-AZ: yes",
@@ -947,9 +1051,15 @@
     "name": "Browse and buy",
     "entrypoint": "prod-web-alb",
     "availability_pct": 99.9,
-    "latency_p99_ms": 800
+    "latency_ms": 800,
+    "latency_pct": 99
    }
   ],
+  "slo_window": "rolling_28d",
+  "error_budget_policy": "freeze_deploys",
+  "sla": {
+   "exists": false
+  },
   "oncall": "24x7",
   "tooling": {
    "outputs": [
@@ -968,19 +1078,30 @@
    "rto_minutes": 60,
    "rpo_minutes": 15
   },
-  "scaling_headroom": {
-   "peak_multiplier": 3,
-   "scale_out_minutes": 5
+  "capacity_limits": {
+   "cpu_pct": 75,
+   "memory_pct": 85,
+   "limit_warning_pct": 80,
+   "db_read_latency_ms": 20
   },
   "integration": "existing_iac",
   "budget": "small",
   "traffic_shape": {
    "shape": "steady",
    "error_rate_pct": null,
+   "client_error_rate_pct": null,
    "p99_ms": null
   },
   "dependencies": [],
-  "dashboard_home": "cloudwatch"
+  "dashboard_home": "cloudwatch",
+  "deploy_cadence": {
+   "cadence": "weekly",
+   "markers": true
+  },
+  "last_incident": {
+   "incident": null,
+   "noisiest_alert": null
+  }
  },
  "iac_format": "terraform",
  "integration": "existing_iac",
@@ -1089,11 +1210,11 @@
  ],
  "stage": "code",
  "file_hashes": {
-  "cloudwatch/alarms.yaml": "a1c6b17e84dd79c513e3626b210881452944f4b03f3badaba475ffb53c27dea7",
-  "cloudwatch/dashboard.json": "44e6e3fc9486e8c77fa6951d10910662a111d3f40fef9b006e854ae47fd31674",
-  "grafana/dashboard.json": "8f5e22871312a81b5ef5a644d471510e4ae08b838f9ab463a844b905c89487d0",
-  "iac-patch/changes.md": "07d390c6877d0ddc3c04ace29e16eef7480e149475d7cfdc00ddcdefa3bca7a7",
-  "iac-patch/observability.tf": "e7556a6dd9b74f35b4dd399068c204f3fe64ad198d254bc31bba1426886c1077",
-  "iac-patch/observability-dashboard.json.tftpl": "ec2134624236f62b2f39d7adfef0b5d940a495d9fc744abef19b04b72bfd12e9"
+  "cloudwatch/alarms.yaml": "d1c8948af517fc124ede0c435248d8c6a57e73498d52e1226161fe92a5a3f426",
+  "cloudwatch/dashboard.json": "2d5c68159f94a20bec4f9ae1007a35a1d0cdda093d290521948db31a947d8d31",
+  "grafana/dashboard.json": "04d5b2dcfdad645cbddc05a9699a2d2c5e49a688a708784e167b52724f6267a4",
+  "iac-patch/changes.md": "a3e2e73d69c48f61383081bc3976c15fd7a89c9af2a3bd7c52fcbc6db12ade4d",
+  "iac-patch/observability.tf": "cdd0843db272a6feff385ccc343b2139dcb8ec9e0d66ce084cfd456961c93b2a",
+  "iac-patch/observability-dashboard.json.tftpl": "7e59f33c8bc55a03bd1f1ef19eb75566aeea41c57d7cc35662c560d1279a4d86"
  }
 }

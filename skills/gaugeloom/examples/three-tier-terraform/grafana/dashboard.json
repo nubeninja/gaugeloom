@@ -866,7 +866,7 @@
     },
     {
       "type": "timeseries",
-      "title": "prod-web-alerts: errors",
+      "title": "prod-web-alerts: traffic",
       "id": 20,
       "datasource": {
         "type": "cloudwatch",
@@ -890,6 +890,89 @@
           "metricEditorMode": 0,
           "region": "default",
           "namespace": "AWS/SNS",
+          "metricName": "NumberOfMessagesPublished",
+          "statistic": "Sum",
+          "dimensions": {
+            "TopicName": "prod-web-alerts"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/SNS",
+          "metricName": "NumberOfNotificationsDelivered",
+          "statistic": "Sum",
+          "dimensions": {
+            "TopicName": "prod-web-alerts"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "b"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/SNS",
+          "metricName": "NumberOfNotificationsFilteredOut",
+          "statistic": "Sum",
+          "dimensions": {
+            "TopicName": "prod-web-alerts"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "c"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-alerts: errors",
+      "id": 21,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/SNS",
           "metricName": "NumberOfNotificationsFailed",
           "statistic": "Sum",
           "dimensions": {
@@ -898,6 +981,26 @@
           "matchExact": true,
           "period": "",
           "id": "a"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/SNS",
+          "metricName": "NumberOfNotificationsRedrivenToDlq",
+          "statistic": "Sum",
+          "dimensions": {
+            "TopicName": "prod-web-alerts"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "b"
         }
       ],
       "fieldConfig": {

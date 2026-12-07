@@ -118,10 +118,10 @@ Resources:
     Type: AWS::CloudWatch::CompositeAlarm
     Properties:
       AlarmName: prod-orders-api-slo-burn-fast
-      AlarmDescription: 'Users of ''Place and track orders'' are getting errors fast enough to exhaust the monthly
-        error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the
-        failing dependency on the dashboard''s top row. Threshold: error ratio above 1.44% in both the 1h and 5m
-        windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO. Severity: page.'
+      AlarmDescription: 'Users of ''Place and track orders'' are getting errors fast enough to exhaust the error
+        budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing
+        dependency on the dashboard''s top row. Threshold: error ratio above 1.44% in both the 1h and 5m windows
+        spends 2% of a 30-day budget in 1 hour for a 99.9% SLO. Severity: page.'
       AlarmRule:
         Fn::Sub: ALARM("${ProdOrdersApiSloBurnFastLong}") AND ALARM("${ProdOrdersApiSloBurnFastShort}")
       AlarmActions: &id001
@@ -138,7 +138,7 @@ Resources:
       AlarmName: prod-orders-api-slo-latency
       AlarmDescription: 'Users of ''Place and track orders'' wait longer than the target you set. First action:
         Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop.
-        Threshold: your p99 target of 800 ms for 15 minutes. Severity: page.'
+        Threshold: your target: 99% of requests under 800 ms, held for 15 minutes. Severity: page.'
       EvaluationPeriods: 3
       DatapointsToAlarm: 3
       Threshold: 800.0
@@ -194,7 +194,7 @@ Resources:
       AlarmName: prod-fulfil-order-duration-near-timeout
       AlarmDescription: 'Invocations that reach the timeout fail; this fires while they still succeed. First action:
         Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow
-        call. Threshold: 80% of the 30s timeout configured in IaC. Severity: ticket.'
+        call. Threshold: 80% of the 30s timeout in the IaC (your limit answer). Severity: ticket.'
       EvaluationPeriods: 15
       DatapointsToAlarm: 9
       Threshold: 24000.0
@@ -221,7 +221,7 @@ Resources:
       AlarmName: prod-fulfil-order-error-rate
       AlarmDescription: 'Failed invocations of a worker or job are failed work; nobody else will notice. First action:
         Open the function''s log group for the error pattern; check the last deploy and downstream throttling. Threshold:
-        3x your stated baseline error rate 0.5%. Severity: ticket.'
+        3x your normal error rate of 0.5%. Severity: ticket.'
       EvaluationPeriods: 3
       DatapointsToAlarm: 2
       Threshold: 1.5
@@ -268,7 +268,7 @@ Resources:
       AlarmName: prod-fulfil-order-throttles
       AlarmDescription: 'Throttled invocations are rejected work: callers retry or drop it. First action: Compare
         ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source. Threshold:
-        any throttling for 5 minutes in a row. Severity: ticket.'
+        throttled in every minute for 5 minutes: retries are no longer absorbing it. Severity: ticket.'
       EvaluationPeriods: 5
       DatapointsToAlarm: 5
       Threshold: 1.0
@@ -295,7 +295,7 @@ Resources:
       AlarmName: prod-nightly-report-async-events-dropped
       AlarmDescription: 'Dropped asynchronous events are lost work with no error returned to anyone. First action:
         Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you
-        can. Threshold: any dropped event. Severity: ticket.'
+        can. Threshold: any dropped event is lost work. Severity: ticket.'
       EvaluationPeriods: 1
       DatapointsToAlarm: 1
       Threshold: 0.0
@@ -322,7 +322,7 @@ Resources:
       AlarmName: prod-nightly-report-duration-near-timeout
       AlarmDescription: 'Invocations that reach the timeout fail; this fires while they still succeed. First action:
         Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow
-        call. Threshold: 80% of the 300s timeout configured in IaC. Severity: ticket.'
+        call. Threshold: 80% of the 300s timeout in the IaC (your limit answer). Severity: ticket.'
       EvaluationPeriods: 15
       DatapointsToAlarm: 9
       Threshold: 240000.0
@@ -349,7 +349,7 @@ Resources:
       AlarmName: prod-nightly-report-error-rate
       AlarmDescription: 'Failed invocations of a worker or job are failed work; nobody else will notice. First action:
         Open the function''s log group for the error pattern; check the last deploy and downstream throttling. Threshold:
-        3x your stated baseline error rate 0.5%. Severity: ticket.'
+        3x your normal error rate of 0.5%. Severity: ticket.'
       EvaluationPeriods: 3
       DatapointsToAlarm: 2
       Threshold: 1.5
@@ -423,7 +423,7 @@ Resources:
       AlarmName: prod-nightly-report-throttles
       AlarmDescription: 'Throttled invocations are rejected work: callers retry or drop it. First action: Compare
         ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source. Threshold:
-        any throttling for 5 minutes in a row. Severity: ticket.'
+        throttled in every minute for 5 minutes: retries are no longer absorbing it. Severity: ticket.'
       EvaluationPeriods: 5
       DatapointsToAlarm: 5
       Threshold: 1.0
@@ -442,60 +442,6 @@ Resources:
       Dimensions:
       - Name: FunctionName
         Value: prod-nightly-report
-      Period: 60
-      Statistic: Sum
-  ProdOrdersReadThrottles:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: prod-orders-read-throttles
-      AlarmDescription: 'Sustained throttling turns into latency and errors once SDK retries run out. First action:
-        Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design. Threshold:
-        more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer. Severity: ticket.'
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 5
-      Threshold: 10.0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: &id012
-      - Ref: TicketTopic
-      OKActions: *id012
-      Tags:
-      - Key: Environment
-        Value: prod
-      - Key: MadeUsing
-        Value: gaugeloom
-      Namespace: AWS/DynamoDB
-      MetricName: ReadThrottleEvents
-      Dimensions:
-      - Name: TableName
-        Value: prod-orders
-      Period: 60
-      Statistic: Sum
-  ProdOrdersWriteThrottles:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: prod-orders-write-throttles
-      AlarmDescription: 'Throttled writes are lost or delayed writes once retries run out. First action: Find the
-        hot partition or the capacity limit and adjust capacity or key design. Threshold: more than 10 throttled
-        writes a minute for 5 minutes. Severity: ticket.'
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 5
-      Threshold: 10.0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: &id013
-      - Ref: TicketTopic
-      OKActions: *id013
-      Tags:
-      - Key: Environment
-        Value: prod
-      - Key: MadeUsing
-        Value: gaugeloom
-      Namespace: AWS/DynamoDB
-      MetricName: WriteThrottleEvents
-      Dimensions:
-      - Name: TableName
-        Value: prod-orders
       Period: 60
       Statistic: Sum
   ProdOrdersApiSloBurnSlowLong:
@@ -568,15 +514,15 @@ Resources:
     Type: AWS::CloudWatch::CompositeAlarm
     Properties:
       AlarmName: prod-orders-api-slo-burn-slow
-      AlarmDescription: 'Users of ''Place and track orders'' are getting errors fast enough to exhaust the monthly
-        error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the
-        failing dependency on the dashboard''s top row. Threshold: error ratio above 0.6% in both the 6h and 30m
-        windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO. Severity: ticket.'
+      AlarmDescription: 'Users of ''Place and track orders'' are getting errors fast enough to exhaust the error
+        budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing
+        dependency on the dashboard''s top row. Threshold: error ratio above 0.6% in both the 6h and 30m windows
+        spends 5% of a 30-day budget in 6 hours for a 99.9% SLO. Severity: ticket.'
       AlarmRule:
         Fn::Sub: ALARM("${ProdOrdersApiSloBurnSlowLong}") AND ALARM("${ProdOrdersApiSloBurnSlowShort}")
-      AlarmActions: &id014
+      AlarmActions: &id012
       - Ref: TicketTopic
-      OKActions: *id014
+      OKActions: *id012
       Tags:
       - Key: Environment
         Value: prod
@@ -594,9 +540,9 @@ Resources:
       Threshold: 0.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id015
+      AlarmActions: &id013
       - Ref: TicketTopic
-      OKActions: *id015
+      OKActions: *id013
       Tags:
       - Key: Environment
         Value: prod
@@ -607,6 +553,62 @@ Resources:
       Dimensions:
       - Name: QueueName
         Value: prod-orders-dlq
+      Period: 300
+      Statistic: Maximum
+  ProdOrdersDlqNearRetention:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: prod-orders-dlq-near-retention
+      AlarmDescription: 'Messages are about to be deleted by SQS unread. On a dead-letter queue this is the last
+        chance to redrive them. First action: Redrive or process the oldest messages now; if this is a DLQ, copy
+        them out before they expire. Threshold: 80% of the 1209600s retention period in the IaC (messages are deleted
+        after it). Severity: ticket.'
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 967680.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: &id014
+      - Ref: TicketTopic
+      OKActions: *id014
+      Tags:
+      - Key: Environment
+        Value: prod
+      - Key: MadeUsing
+        Value: gaugeloom
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+      - Name: QueueName
+        Value: prod-orders-dlq
+      Period: 300
+      Statistic: Maximum
+  ProdOrdersQueueNearRetention:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: prod-orders-queue-near-retention
+      AlarmDescription: 'Messages are about to be deleted by SQS unread. On a dead-letter queue this is the last
+        chance to redrive them. First action: Redrive or process the oldest messages now; if this is a DLQ, copy
+        them out before they expire. Threshold: 80% of the 345600s retention period in the IaC (messages are deleted
+        after it). Severity: ticket.'
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 276480.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: &id015
+      - Ref: TicketTopic
+      OKActions: *id015
+      Tags:
+      - Key: Environment
+        Value: prod
+      - Key: MadeUsing
+        Value: gaugeloom
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+      - Name: QueueName
+        Value: prod-orders-queue
       Period: 300
       Statistic: Maximum
   Dashboard:
@@ -680,12 +682,13 @@ Resources:
           {"stat": "Sum"}], ["AWS/Lambda", "AsyncEventsDropped", "FunctionName", "prod-nightly-report", {"stat":
           "Sum"}]], "view": "timeSeries", "period": 60}, "x": 8, "y": 54, "width": 8, "height": 6}, {"type": "metric",
           "properties": {"title": "prod-nightly-report: latency", "region": "${AWS::Region}", "metrics": [["AWS/Lambda",
-          "Duration", "FunctionName", "prod-nightly-report", {"stat": "p99"}]], "view": "timeSeries", "period":
-          60}, "x": 16, "y": 54, "width": 8, "height": 6}, {"type": "metric", "properties": {"title": "prod-nightly-report:
-          saturation", "region": "${AWS::Region}", "metrics": [["AWS/Lambda", "Throttles", "FunctionName", "prod-nightly-report",
-          {"stat": "Sum"}], ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", "prod-nightly-report", {"stat":
-          "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 0, "y": 60, "width": 8, "height": 6}, {"type":
-          "text", "x": 0, "y": 66, "width": 24, "height": 1, "properties": {"markdown": "### DynamoDB table: prod-orders"}},
+          "Duration", "FunctionName", "prod-nightly-report", {"stat": "p99"}], ["AWS/Lambda", "AsyncEventAge", "FunctionName",
+          "prod-nightly-report", {"stat": "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 16, "y": 54, "width":
+          8, "height": 6}, {"type": "metric", "properties": {"title": "prod-nightly-report: saturation", "region":
+          "${AWS::Region}", "metrics": [["AWS/Lambda", "Throttles", "FunctionName", "prod-nightly-report", {"stat":
+          "Sum"}], ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", "prod-nightly-report", {"stat": "Maximum"}]],
+          "view": "timeSeries", "period": 60}, "x": 0, "y": 60, "width": 8, "height": 6}, {"type": "text", "x":
+          0, "y": 66, "width": 24, "height": 1, "properties": {"markdown": "### DynamoDB table: prod-orders"}},
           {"type": "metric", "properties": {"title": "prod-orders: traffic", "region": "${AWS::Region}", "metrics":
           [["AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName", "prod-orders", {"stat": "Sum"}], ["AWS/DynamoDB",
           "ConsumedWriteCapacityUnits", "TableName", "prod-orders", {"stat": "Sum"}]], "view": "timeSeries", "period":
@@ -705,31 +708,41 @@ Resources:
           "RuleName", "prod-nightly-report", {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 0, "y":
           80, "width": 8, "height": 6}, {"type": "metric", "properties": {"title": "prod-nightly-report: errors",
           "region": "${AWS::Region}", "metrics": [["AWS/Events", "FailedInvocations", "RuleName", "prod-nightly-report",
-          {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 8, "y": 80, "width": 8, "height": 6}, {"type":
-          "text", "x": 0, "y": 86, "width": 24, "height": 1, "properties": {"markdown": "### SNS topic: prod-alerts"}},
-          {"type": "metric", "properties": {"title": "prod-alerts: errors", "region": "${AWS::Region}", "metrics":
-          [["AWS/SNS", "NumberOfNotificationsFailed", "TopicName", "prod-alerts", {"stat": "Sum"}]], "view": "timeSeries",
-          "period": 60}, "x": 0, "y": 87, "width": 8, "height": 6}, {"type": "text", "x": 0, "y": 93, "width": 24,
-          "height": 1, "properties": {"markdown": "### SQS queue: prod-orders-dlq"}}, {"type": "metric", "properties":
-          {"title": "prod-orders-dlq: traffic", "region": "${AWS::Region}", "metrics": [["AWS/SQS", "NumberOfMessagesSent",
-          "QueueName", "prod-orders-dlq", {"stat": "Sum"}], ["AWS/SQS", "NumberOfMessagesDeleted", "QueueName",
-          "prod-orders-dlq", {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 0, "y": 94, "width": 8,
-          "height": 6}, {"type": "metric", "properties": {"title": "prod-orders-dlq: latency", "region": "${AWS::Region}",
-          "metrics": [["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "prod-orders-dlq", {"stat": "Maximum"}]],
-          "view": "timeSeries", "period": 60}, "x": 8, "y": 94, "width": 8, "height": 6}, {"type": "metric", "properties":
-          {"title": "prod-orders-dlq: saturation", "region": "${AWS::Region}", "metrics": [["AWS/SQS", "ApproximateNumberOfMessagesVisible",
-          "QueueName", "prod-orders-dlq", {"stat": "Average"}]], "view": "timeSeries", "period": 60}, "x": 16, "y":
-          94, "width": 8, "height": 6}, {"type": "text", "x": 0, "y": 100, "width": 24, "height": 1, "properties":
-          {"markdown": "### SQS queue: prod-orders-queue"}}, {"type": "metric", "properties": {"title": "prod-orders-queue:
-          traffic", "region": "${AWS::Region}", "metrics": [["AWS/SQS", "NumberOfMessagesSent", "QueueName", "prod-orders-queue",
-          {"stat": "Sum"}], ["AWS/SQS", "NumberOfMessagesDeleted", "QueueName", "prod-orders-queue", {"stat": "Sum"}]],
-          "view": "timeSeries", "period": 60}, "x": 0, "y": 101, "width": 8, "height": 6}, {"type": "metric", "properties":
-          {"title": "prod-orders-queue: latency", "region": "${AWS::Region}", "metrics": [["AWS/SQS", "ApproximateAgeOfOldestMessage",
-          "QueueName", "prod-orders-queue", {"stat": "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 8,
-          "y": 101, "width": 8, "height": 6}, {"type": "metric", "properties": {"title": "prod-orders-queue: saturation",
-          "region": "${AWS::Region}", "metrics": [["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName",
-          "prod-orders-queue", {"stat": "Average"}]], "view": "timeSeries", "period": 60}, "x": 16, "y": 101, "width":
-          8, "height": 6}]}'
+          {"stat": "Sum"}], ["AWS/Events", "InvocationsSentToDlq", "RuleName", "prod-nightly-report", {"stat": "Sum"}]],
+          "view": "timeSeries", "period": 60}, "x": 8, "y": 80, "width": 8, "height": 6}, {"type": "metric", "properties":
+          {"title": "prod-nightly-report: saturation", "region": "${AWS::Region}", "metrics": [["AWS/Events", "ThrottledRules",
+          "RuleName", "prod-nightly-report", {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 16, "y":
+          80, "width": 8, "height": 6}, {"type": "text", "x": 0, "y": 86, "width": 24, "height": 1, "properties":
+          {"markdown": "### SNS topic: prod-alerts"}}, {"type": "metric", "properties": {"title": "prod-alerts:
+          traffic", "region": "${AWS::Region}", "metrics": [["AWS/SNS", "NumberOfMessagesPublished", "TopicName",
+          "prod-alerts", {"stat": "Sum"}], ["AWS/SNS", "NumberOfNotificationsDelivered", "TopicName", "prod-alerts",
+          {"stat": "Sum"}], ["AWS/SNS", "NumberOfNotificationsFilteredOut", "TopicName", "prod-alerts", {"stat":
+          "Sum"}]], "view": "timeSeries", "period": 60}, "x": 0, "y": 87, "width": 8, "height": 6}, {"type": "metric",
+          "properties": {"title": "prod-alerts: errors", "region": "${AWS::Region}", "metrics": [["AWS/SNS", "NumberOfNotificationsFailed",
+          "TopicName", "prod-alerts", {"stat": "Sum"}], ["AWS/SNS", "NumberOfNotificationsRedrivenToDlq", "TopicName",
+          "prod-alerts", {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 8, "y": 87, "width": 8, "height":
+          6}, {"type": "text", "x": 0, "y": 93, "width": 24, "height": 1, "properties": {"markdown": "### SQS queue:
+          prod-orders-dlq"}}, {"type": "metric", "properties": {"title": "prod-orders-dlq: traffic", "region": "${AWS::Region}",
+          "metrics": [["AWS/SQS", "NumberOfMessagesSent", "QueueName", "prod-orders-dlq", {"stat": "Sum"}], ["AWS/SQS",
+          "NumberOfMessagesDeleted", "QueueName", "prod-orders-dlq", {"stat": "Sum"}]], "view": "timeSeries", "period":
+          60}, "x": 0, "y": 94, "width": 8, "height": 6}, {"type": "metric", "properties": {"title": "prod-orders-dlq:
+          latency", "region": "${AWS::Region}", "metrics": [["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName",
+          "prod-orders-dlq", {"stat": "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 8, "y": 94, "width":
+          8, "height": 6}, {"type": "metric", "properties": {"title": "prod-orders-dlq: saturation", "region": "${AWS::Region}",
+          "metrics": [["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "prod-orders-dlq", {"stat":
+          "Average"}], ["AWS/SQS", "ApproximateNumberOfMessagesNotVisible", "QueueName", "prod-orders-dlq", {"stat":
+          "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 16, "y": 94, "width": 8, "height": 6}, {"type":
+          "text", "x": 0, "y": 100, "width": 24, "height": 1, "properties": {"markdown": "### SQS queue: prod-orders-queue"}},
+          {"type": "metric", "properties": {"title": "prod-orders-queue: traffic", "region": "${AWS::Region}", "metrics":
+          [["AWS/SQS", "NumberOfMessagesSent", "QueueName", "prod-orders-queue", {"stat": "Sum"}], ["AWS/SQS", "NumberOfMessagesDeleted",
+          "QueueName", "prod-orders-queue", {"stat": "Sum"}]], "view": "timeSeries", "period": 60}, "x": 0, "y":
+          101, "width": 8, "height": 6}, {"type": "metric", "properties": {"title": "prod-orders-queue: latency",
+          "region": "${AWS::Region}", "metrics": [["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "prod-orders-queue",
+          {"stat": "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 8, "y": 101, "width": 8, "height": 6},
+          {"type": "metric", "properties": {"title": "prod-orders-queue: saturation", "region": "${AWS::Region}",
+          "metrics": [["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "prod-orders-queue", {"stat":
+          "Average"}], ["AWS/SQS", "ApproximateNumberOfMessagesNotVisible", "QueueName", "prod-orders-queue", {"stat":
+          "Maximum"}]], "view": "timeSeries", "period": 60}, "x": 16, "y": 101, "width": 8, "height": 6}]}'
       Tags:
       - Key: Environment
         Value: prod

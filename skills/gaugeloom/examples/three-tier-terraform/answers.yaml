@@ -1,23 +1,46 @@
-# Example answers for the three-tier fixture (tests/fixtures/three-tier/terraform.plan.json).
-# The plan already has a CloudWatch alarm (prod-db-cpu) and a log group, so gaugeloom asks
-# where changes go (integration) instead of asking about tools outside the IaC.
 downtime_cost: revenue
 journeys:
 - name: Browse and buy
   entrypoint: prod-web-alb
   availability_pct: 99.9
-  latency_p99_ms: 800
+  latency_ms: 800
+  latency_pct: 99
+slo_window: rolling_28d
+error_budget_policy: freeze_deploys
+sla:
+  exists: false
 oncall: 24x7
 tooling:
-  outputs: [cloudwatch, grafana]
+  outputs:
+  - cloudwatch
+  - grafana
   grafana_datasource: cloudwatch
   notify:
-  - {type: email, target: null}
-rto_rpo: {rto_minutes: 60, rpo_minutes: 15}
-scaling_headroom: {peak_multiplier: 3, scale_out_minutes: 5}
+  - type: email
+    target: null
+rto_rpo:
+  rto_minutes: 60
+  rpo_minutes: 15
+capacity_limits:
+  cpu_pct: 75
+  memory_pct: 85
+  limit_warning_pct: 80
+  db_read_latency_ms: 20
 integration: existing_iac
 budget: small
-traffic_shape: {shape: steady, error_rate_pct: null, p99_ms: null}
+traffic_shape:
+  shape: steady
+  error_rate_pct: null
+  client_error_rate_pct: null
+  p99_ms: null
 dependencies: []
-_unanswered: [deploy_cadence, last_incident]
+_unanswered:
+- deploy_cadence
+- last_incident
 dashboard_home: cloudwatch
+deploy_cadence:
+  cadence: weekly
+  markers: true
+last_incident:
+  incident: null
+  noisiest_alert: null

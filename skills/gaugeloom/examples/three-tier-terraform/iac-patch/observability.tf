@@ -40,10 +40,10 @@ resource "aws_sns_topic_subscription" "observability_email" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_db_free_storage_low" {
   alarm_name          = "prod-db-free-storage-low"
-  alarm_description   = "A full disk stops writes; this is a definite, imminent outage. First action: Increase allocated storage (no downtime on most engines) and find what grew. Threshold: 10% of 200 GiB allocated in IaC. Severity: page."
+  alarm_description   = "A full disk stops writes; this is a definite, imminent outage. First action: Increase allocated storage (no downtime on most engines) and find what grew. Threshold: less than 20% of the 200 GiB allocated in the IaC is free (80% used, your limit answer). Severity: page."
   evaluation_periods  = 5
   datapoints_to_alarm = 5
-  threshold           = 21474836480.0
+  threshold           = 42949672960.0
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "notBreaching"
   namespace           = "AWS/RDS"
@@ -92,7 +92,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_fast_long" {
   alarm_description   = "Child of prod-web-alb-slo-burn-fast (1h window). No actions; the composite alarm notifies."
   evaluation_periods  = 1
   datapoints_to_alarm = 1
-  threshold           = 1.44
+  threshold           = 1.344
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   tags = {
@@ -152,7 +152,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_fast_short" {
   alarm_description   = "Child of prod-web-alb-slo-burn-fast (5m window). No actions; the composite alarm notifies."
   evaluation_periods  = 1
   datapoints_to_alarm = 1
-  threshold           = 1.44
+  threshold           = 1.344
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   tags = {
@@ -209,7 +209,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_fast_short" {
 
 resource "aws_cloudwatch_composite_alarm" "prod_web_alb_slo_burn_fast" {
   alarm_name        = "prod-web-alb-slo-burn-fast"
-  alarm_description = "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. Threshold: error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO. Severity: page."
+  alarm_description = "Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy). Threshold: error ratio above 1.344% in both the 1h and 5m windows spends 2% of a 28-day budget in 1 hour for a 99.9% SLO. Severity: page."
   alarm_rule        = "ALARM(\"${aws_cloudwatch_metric_alarm.prod_web_alb_slo_burn_fast_long.alarm_name}\") AND ALARM(\"${aws_cloudwatch_metric_alarm.prod_web_alb_slo_burn_fast_short.alarm_name}\")"
   alarm_actions     = [aws_sns_topic.observability_page.arn]
   ok_actions        = [aws_sns_topic.observability_page.arn]
@@ -222,7 +222,7 @@ resource "aws_cloudwatch_composite_alarm" "prod_web_alb_slo_burn_fast" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_latency" {
   alarm_name          = "prod-web-alb-slo-latency"
-  alarm_description   = "Users of 'Browse and buy' wait longer than the target you set. First action: Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop. Threshold: your p99 target of 800 ms for 15 minutes. Severity: page."
+  alarm_description   = "Users of 'Browse and buy' wait longer than the target you set. First action: Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop. Threshold: your target: 99% of requests under 800 ms, held for 15 minutes. Severity: page."
   evaluation_periods  = 3
   datapoints_to_alarm = 3
   threshold           = 0.8
@@ -271,7 +271,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_tg_no_healthy_targets" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_db_read_latency" {
   alarm_name          = "prod-db-read-latency"
-  alarm_description   = "Slow storage reads make every query slow. First action: Check IOPS and throughput limits for the volume type and the queries driving reads. Threshold: 20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating. Severity: ticket."
+  alarm_description   = "Slow storage reads make every query slow. First action: Check IOPS and throughput limits for the volume type and the queries driving reads. Threshold: 20 ms per read, your answer. Severity: ticket."
   evaluation_periods  = 5
   datapoints_to_alarm = 5
   threshold           = 0.02
@@ -295,10 +295,10 @@ resource "aws_cloudwatch_metric_alarm" "prod_db_read_latency" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_web_cpu_high" {
   alarm_name          = "prod-web-cpu-high"
-  alarm_description   = "CPU saturation slows every request before autoscaling catches up. First action: Check whether autoscaling is at max; raise max capacity or task CPU. Threshold: 70% so scaling has headroom for a 3x peak. Severity: ticket."
+  alarm_description   = "CPU saturation slows every request before autoscaling catches up. First action: Check whether autoscaling is at max; raise max capacity or task CPU. Threshold: 75% cpu, where you said users start to feel it. Severity: ticket."
   evaluation_periods  = 5
   datapoints_to_alarm = 5
-  threshold           = 70.0
+  threshold           = 75.0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   namespace           = "AWS/ECS"
@@ -320,10 +320,10 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_cpu_high" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_web_memory_high" {
   alarm_name          = "prod-web-memory-high"
-  alarm_description   = "Tasks over their memory limit are killed and restarted. First action: Look for a leak after the last deploy; raise task memory if usage is legitimate. Threshold: 80% so scaling has headroom for a 3x peak. Severity: ticket."
+  alarm_description   = "Tasks over their memory limit are killed and restarted. First action: Look for a leak after the last deploy; raise task memory if usage is legitimate. Threshold: 85% memory, where you said users start to feel it. Severity: ticket."
   evaluation_periods  = 5
   datapoints_to_alarm = 5
-  threshold           = 80.0
+  threshold           = 85.0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   namespace           = "AWS/ECS"
@@ -372,7 +372,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_slow_long" {
   alarm_description   = "Child of prod-web-alb-slo-burn-slow (6h window). No actions; the composite alarm notifies."
   evaluation_periods  = 1
   datapoints_to_alarm = 1
-  threshold           = 0.6
+  threshold           = 0.56
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   tags = {
@@ -432,7 +432,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_slow_short" {
   alarm_description   = "Child of prod-web-alb-slo-burn-slow (30m window). No actions; the composite alarm notifies."
   evaluation_periods  = 1
   datapoints_to_alarm = 1
-  threshold           = 0.6
+  threshold           = 0.56
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   tags = {
@@ -489,10 +489,34 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alb_slo_burn_slow_short" {
 
 resource "aws_cloudwatch_composite_alarm" "prod_web_alb_slo_burn_slow" {
   alarm_name        = "prod-web-alb-slo-burn-slow"
-  alarm_description = "Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. Threshold: error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO. Severity: ticket."
+  alarm_description = "Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget. First action: Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy). Threshold: error ratio above 0.56% in both the 6h and 30m windows spends 5% of a 28-day budget in 6 hours for a 99.9% SLO. Severity: ticket."
   alarm_rule        = "ALARM(\"${aws_cloudwatch_metric_alarm.prod_web_alb_slo_burn_slow_long.alarm_name}\") AND ALARM(\"${aws_cloudwatch_metric_alarm.prod_web_alb_slo_burn_slow_short.alarm_name}\")"
   alarm_actions     = [aws_sns_topic.observability_ticket.arn]
   ok_actions        = [aws_sns_topic.observability_ticket.arn]
+  tags = {
+    Environment = "prod"
+    Team        = "web"
+    MadeUsing   = "gaugeloom"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "prod_web_alerts_failed_to_redrive" {
+  alarm_name          = "prod-web-alerts-failed-to-redrive"
+  alarm_description   = "Messages that failed delivery could not be moved to the subscription's dead-letter queue, so they are gone. First action: Check the DLQ's access policy allows the topic to send, and that the queue still exists. Threshold: a failed message that could not be parked is lost. Severity: ticket."
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 0.0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  namespace           = "AWS/SNS"
+  metric_name         = "NumberOfNotificationsFailedToRedriveToDlq"
+  period              = 300
+  statistic           = "Sum"
+  dimensions = {
+    TopicName = aws_sns_topic.alerts.name
+  }
+  alarm_actions       = [aws_sns_topic.observability_ticket.arn]
+  ok_actions          = [aws_sns_topic.observability_ticket.arn]
   tags = {
     Environment = "prod"
     Team        = "web"
@@ -526,7 +550,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_web_alerts_notifications_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "prod_web_tg_unhealthy_targets" {
   alarm_name          = "prod-web-tg-unhealthy-targets"
-  alarm_description   = "Reduced capacity; the next failure may become an outage. First action: Look at why targets fail health checks (crash loop, slow start, dependency). Threshold: at least one target unhealthy for 10 minutes. Severity: ticket."
+  alarm_description   = "Reduced capacity; the next failure may become an outage. First action: Look at why targets fail health checks (crash loop, slow start, dependency). Threshold: a target unhealthy for 10 minutes has not recovered on its own. Severity: ticket."
   evaluation_periods  = 10
   datapoints_to_alarm = 10
   threshold           = 1.0

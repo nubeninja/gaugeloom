@@ -623,6 +623,15 @@
             {
               "stat": "p99"
             }
+          ],
+          [
+            "AWS/Lambda",
+            "AsyncEventAge",
+            "FunctionName",
+            "prod-nightly-report",
+            {
+              "stat": "Maximum"
+            }
           ]
         ],
         "view": "timeSeries",
@@ -834,12 +843,45 @@
             {
               "stat": "Sum"
             }
+          ],
+          [
+            "AWS/Events",
+            "InvocationsSentToDlq",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
           ]
         ],
         "view": "timeSeries",
         "period": 60
       },
       "x": 8,
+      "y": 80,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-nightly-report: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/Events",
+            "ThrottledRules",
+            "RuleName",
+            "prod-nightly-report",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
       "y": 80,
       "width": 8,
       "height": 6
@@ -857,12 +899,30 @@
     {
       "type": "metric",
       "properties": {
-        "title": "prod-alerts: errors",
+        "title": "prod-alerts: traffic",
         "region": "eu-west-1",
         "metrics": [
           [
             "AWS/SNS",
-            "NumberOfNotificationsFailed",
+            "NumberOfMessagesPublished",
+            "TopicName",
+            "prod-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsDelivered",
+            "TopicName",
+            "prod-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsFilteredOut",
             "TopicName",
             "prod-alerts",
             {
@@ -874,6 +934,39 @@
         "period": 60
       },
       "x": 0,
+      "y": 87,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-alerts: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsFailed",
+            "TopicName",
+            "prod-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsRedrivenToDlq",
+            "TopicName",
+            "prod-alerts",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
       "y": 87,
       "width": 8,
       "height": 6
@@ -958,6 +1051,15 @@
             "prod-orders-dlq",
             {
               "stat": "Average"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesNotVisible",
+            "QueueName",
+            "prod-orders-dlq",
+            {
+              "stat": "Maximum"
             }
           ]
         ],
@@ -1049,6 +1151,15 @@
             "prod-orders-queue",
             {
               "stat": "Average"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesNotVisible",
+            "QueueName",
+            "prod-orders-queue",
+            {
+              "stat": "Maximum"
             }
           ]
         ],

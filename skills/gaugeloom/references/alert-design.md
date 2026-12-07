@@ -11,7 +11,7 @@ The rules the designer applies and how to explain them to SRE and platform teams
 | Alert on SLO burn rate across two windows | Fast burn 14.4x (1h and 5m windows) pages. Slow burn 6x (6h and 30m windows) tickets. | Google SRE workbook, "Alerting on SLOs" |
 | Base alerts on KPIs and keep non-critical alerts few; use composite alarms | Alert budget; CloudWatch burn alerts are composite alarms (long AND short) | AWS Well-Architected OPS08-BP04 |
 | Detection time must fit inside the recovery objective | `rto_bound` alarms shrink their window to at most RTO/4 (minimum 5 minutes) | AWS Well-Architected REL11-BP01 |
-| Thresholds depend on your situation | Values come from IaC and answers. Default values are marked "review". | CloudWatch recommended alarms |
+| Thresholds depend on your situation | Values come from IaC, documents and answers. A missing number leaves the alarm waiting, listed under "Waiting on you". | CloudWatch recommended alarms |
 
 ## Burn-rate math
 
@@ -56,8 +56,8 @@ problem stops.
 | `replica_lag_rpo` | ReplicaLag above half the RPO (at least 30 s) |
 | `reserved_concurrency_pct` | ConcurrentExecutions above 90% of reserved concurrency |
 | `latency_target` | the journey p99 target (ALB is scaled to seconds) |
-| `error_rate_pct` | 3x the stated baseline error rate. Otherwise 2% at high criticality or 5% at low, marked review |
-| `saturation` | 80%, or 70% when the peak is 3x or more |
+| `error_rate_pct` | 3x the stated baseline error rate; otherwise the fast-burn rate of the journey SLO; otherwise the alarm waits on `traffic_shape` |
+| `saturation` | the level from `capacity_limits` where users start to feel it; otherwise the alarm waits |
 | `static` / `count` | a fixed value with the reason in the map |
 
 ## Budget and skip logic

@@ -33,7 +33,15 @@ pick any of the four. Grafana answers add the `grafana` output, so they never co
 
 ## Picker rules
 
+- A question with `options` maps straight onto one picker question: `header` is the title, `ask` is the
+  question text (add the `why` in brackets), and each option keeps its `label`, `description` and order.
 - `header` is at most 12 characters; the picker takes 2 to 4 options and adds "Other" itself.
+- A question without `options` (journeys, alert destinations, dependencies) becomes one or two picker
+  questions built from its `answer` shape. Ask free text only for what a picker cannot hold (an address,
+  a channel).
+- A question about a number (`journeys`, `rto_rpo`, `capacity_limits`, `queue_staleness` and the like) has no
+  default: none of its options is preselected or marked, and you must not mark one. When evidence was found,
+  put the documented value first as its own option, labelled with its file and line.
 - The picked option's `value` is the answer, written to `answers.yaml` as is (a string, or a mapping such as
   `{rto_minutes: 60, rpo_minutes: 15}`). A free-text "Other" reply goes through the table below.
 - `tooling` has no options, because the answer is a structure. Ask where alerts go as a picker (Email, Slack,

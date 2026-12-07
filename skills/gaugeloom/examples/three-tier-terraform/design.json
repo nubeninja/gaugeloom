@@ -23,6 +23,7 @@
   {
    "name": "Browse and buy",
    "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
    "kind": "load_balancer",
    "namespace": "AWS/ApplicationELB",
    "dims": {
@@ -65,6 +66,7 @@
    "title": "prod-db: storage running out",
    "resource": "prod-db",
    "resource_id": "aws_db_instance.main",
+   "unit": null,
    "retire_external": null,
    "kind": "rds_instance",
    "type": "metric",
@@ -101,6 +103,7 @@
    "title": "prod-web: no running tasks",
    "resource": "prod-web",
    "resource_id": "aws_ecs_service.web",
+   "unit": null,
    "retire_external": null,
    "kind": "ecs_service",
    "type": "metric",
@@ -141,6 +144,7 @@
    "id": "prod-web-alb-slo-burn-fast",
    "title": "Browse and buy: error budget burning 14.4x too fast",
    "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
    "kind": "load_balancer",
    "type": "slo_burn",
    "namespace": "AWS/ApplicationELB",
@@ -194,6 +198,7 @@
    "id": "prod-web-alb-slo-latency",
    "title": "Browse and buy: p99 latency above 800 ms",
    "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
    "kind": "load_balancer",
    "type": "metric",
    "namespace": "AWS/ApplicationELB",
@@ -230,6 +235,7 @@
    "title": "prod-web-tg: no healthy targets",
    "resource": "prod-web-tg",
    "resource_id": "aws_lb_target_group.web",
+   "unit": null,
    "retire_external": null,
    "kind": "target_group",
    "type": "metric",
@@ -275,6 +281,7 @@
    "title": "prod-db: read latency high",
    "resource": "prod-db",
    "resource_id": "aws_db_instance.main",
+   "unit": null,
    "retire_external": null,
    "kind": "rds_instance",
    "type": "metric",
@@ -311,6 +318,7 @@
    "title": "prod-web: CPU saturated",
    "resource": "prod-web",
    "resource_id": "aws_ecs_service.web",
+   "unit": null,
    "retire_external": null,
    "kind": "ecs_service",
    "type": "metric",
@@ -352,6 +360,7 @@
    "title": "prod-web: memory saturated",
    "resource": "prod-web",
    "resource_id": "aws_ecs_service.web",
+   "unit": null,
    "retire_external": null,
    "kind": "ecs_service",
    "type": "metric",
@@ -393,6 +402,7 @@
    "title": "prod-web-alb: connections rejected",
    "resource": "prod-web-alb",
    "resource_id": "aws_lb.web",
+   "unit": null,
    "retire_external": null,
    "kind": "load_balancer",
    "type": "metric",
@@ -430,6 +440,7 @@
    "id": "prod-web-alb-slo-burn-slow",
    "title": "Browse and buy: error budget burning 6.0x too fast",
    "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
    "kind": "load_balancer",
    "type": "slo_burn",
    "namespace": "AWS/ApplicationELB",
@@ -484,6 +495,7 @@
    "title": "prod-web-alerts: notifications failing",
    "resource": "prod-web-alerts",
    "resource_id": "aws_sns_topic.alerts",
+   "unit": null,
    "retire_external": null,
    "kind": "sns_topic",
    "type": "metric",
@@ -520,6 +532,7 @@
    "title": "prod-web-tg: unhealthy targets",
    "resource": "prod-web-tg",
    "resource_id": "aws_lb_target_group.web",
+   "unit": null,
    "retire_external": null,
    "kind": "target_group",
    "type": "metric",
@@ -566,59 +579,32 @@
   {
    "resource": "prod-web-alb",
    "alarm": "server_error_rate",
+   "metric": "HTTPCode_Target_5XX_Count",
+   "resource_id": "aws_lb.web",
    "why": "covered by the journey SLO alerts on this entry point"
   },
   {
    "resource": "prod-web-alb",
    "alarm": "target_latency",
+   "metric": "TargetResponseTime",
+   "resource_id": "aws_lb.web",
    "why": "covered by the journey SLO alerts on this entry point"
   },
   {
    "resource": "prod-db",
    "alarm": "cpu_high",
+   "metric": "CPUUtilization",
+   "resource_id": "aws_db_instance.main",
    "why": "an alarm on this metric already exists in your IaC"
   }
  ],
  "dashboards": [
   {
-   "resource": "prod-web",
-   "kind": "ecs_service",
-   "namespace": "AWS/ECS",
-   "dims": {
-    "ClusterName": {
-     "value": "prod-cluster",
-     "owner": "aws_ecs_cluster.main",
-     "owner_kind": "ecs_cluster"
-    },
-    "ServiceName": {
-     "value": "prod-web",
-     "owner": "aws_ecs_service.web",
-     "owner_kind": "ecs_service"
-    }
-   },
-   "metrics": [
-    {
-     "metric": "CPUUtilization",
-     "stat": "Average",
-     "unit": "Percent",
-     "signal": "saturation"
-    },
-    {
-     "metric": "MemoryUtilization",
-     "stat": "Average",
-     "unit": "Percent",
-     "signal": "saturation"
-    },
-    {
-     "metric": "LiveTaskCount",
-     "stat": "Minimum",
-     "signal": "traffic"
-    }
-   ]
-  },
-  {
    "resource": "prod-web-alb",
+   "resource_id": "aws_lb.web",
    "kind": "load_balancer",
+   "title": "Application Load Balancer",
+   "group": "traffic",
    "namespace": "AWS/ApplicationELB",
    "dims": {
     "LoadBalancer": {
@@ -659,8 +645,86 @@
    ]
   },
   {
+   "resource": "prod-web-tg",
+   "resource_id": "aws_lb_target_group.web",
+   "kind": "target_group",
+   "title": "Target group",
+   "group": "traffic",
+   "namespace": "AWS/ApplicationELB",
+   "dims": {
+    "TargetGroup": {
+     "param": "ProdWebTgTargetGroup",
+     "value": null,
+     "prom_regex": "targetgroup/prod\\-web\\-tg/.*",
+     "owner": "aws_lb_target_group.web",
+     "owner_kind": "target_group"
+    },
+    "LoadBalancer": {
+     "param": "ProdWebAlbLoadBalancer",
+     "value": null,
+     "prom_regex": "app/prod\\-web\\-alb/.*",
+     "owner": "aws_lb.web",
+     "owner_kind": "load_balancer"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "HealthyHostCount",
+     "stat": "Minimum",
+     "signal": "saturation"
+    },
+    {
+     "metric": "UnHealthyHostCount",
+     "stat": "Maximum",
+     "signal": "errors"
+    }
+   ]
+  },
+  {
+   "resource": "prod-web",
+   "resource_id": "aws_ecs_service.web",
+   "kind": "ecs_service",
+   "title": "ECS service",
+   "group": "compute",
+   "namespace": "AWS/ECS",
+   "dims": {
+    "ClusterName": {
+     "value": "prod-cluster",
+     "owner": "aws_ecs_cluster.main",
+     "owner_kind": "ecs_cluster"
+    },
+    "ServiceName": {
+     "value": "prod-web",
+     "owner": "aws_ecs_service.web",
+     "owner_kind": "ecs_service"
+    }
+   },
+   "metrics": [
+    {
+     "metric": "CPUUtilization",
+     "stat": "Average",
+     "unit": "Percent",
+     "signal": "saturation"
+    },
+    {
+     "metric": "MemoryUtilization",
+     "stat": "Average",
+     "unit": "Percent",
+     "signal": "saturation"
+    },
+    {
+     "metric": "LiveTaskCount",
+     "stat": "Minimum",
+     "signal": "traffic"
+    }
+   ]
+  },
+  {
    "resource": "prod-db",
+   "resource_id": "aws_db_instance.main",
    "kind": "rds_instance",
+   "title": "RDS instance",
+   "group": "data",
    "namespace": "AWS/RDS",
    "dims": {
     "DBInstanceIdentifier": {
@@ -709,7 +773,10 @@
   },
   {
    "resource": "prod-web-alerts",
+   "resource_id": "aws_sns_topic.alerts",
    "kind": "sns_topic",
+   "title": "SNS topic",
+   "group": "messaging",
    "namespace": "AWS/SNS",
    "dims": {
     "TopicName": {
@@ -725,41 +792,91 @@
      "signal": "errors"
     }
    ]
-  },
-  {
-   "resource": "prod-web-tg",
-   "kind": "target_group",
-   "namespace": "AWS/ApplicationELB",
-   "dims": {
-    "TargetGroup": {
-     "param": "ProdWebTgTargetGroup",
-     "value": null,
-     "prom_regex": "targetgroup/prod\\-web\\-tg/.*",
-     "owner": "aws_lb_target_group.web",
-     "owner_kind": "target_group"
-    },
-    "LoadBalancer": {
-     "param": "ProdWebAlbLoadBalancer",
-     "value": null,
-     "prom_regex": "app/prod\\-web\\-alb/.*",
-     "owner": "aws_lb.web",
-     "owner_kind": "load_balancer"
-    }
-   },
-   "metrics": [
-    {
-     "metric": "HealthyHostCount",
-     "stat": "Minimum",
-     "signal": "saturation"
-    },
-    {
-     "metric": "UnHealthyHostCount",
-     "stat": "Maximum",
-     "signal": "errors"
-    }
-   ]
   }
  ],
+ "groups": [
+  {
+   "id": "edge",
+   "title": "Edge",
+   "sub": "what users reach first"
+  },
+  {
+   "id": "traffic",
+   "title": "Load balancing",
+   "sub": ""
+  },
+  {
+   "id": "compute",
+   "title": "Compute",
+   "sub": "where the code runs"
+  },
+  {
+   "id": "data",
+   "title": "Data",
+   "sub": ""
+  },
+  {
+   "id": "messaging",
+   "title": "Messaging and workflows",
+   "sub": ""
+  },
+  {
+   "id": "network",
+   "title": "Network",
+   "sub": ""
+  }
+ ],
+ "existing_dashboards": [],
+ "coverage": {
+  "read": {
+   "total": 10,
+   "wiring": 2,
+   "no_metrics": 1,
+   "observability": 0
+  },
+  "monitored": [
+   {
+    "resource": "prod-web",
+    "kind": "ecs_service",
+    "title": "ECS service"
+   },
+   {
+    "resource": "prod-web-alb",
+    "kind": "load_balancer",
+    "title": "Application Load Balancer"
+   },
+   {
+    "resource": "prod-db",
+    "kind": "rds_instance",
+    "title": "RDS instance"
+   },
+   {
+    "resource": "prod-web-alerts",
+    "kind": "sns_topic",
+    "title": "SNS topic"
+   },
+   {
+    "resource": "prod-web-tg",
+    "kind": "target_group",
+    "title": "Target group"
+   }
+  ],
+  "left_out": [
+   {
+    "resource": "prod-cluster",
+    "kind": "ecs_cluster",
+    "title": "ECS cluster",
+    "why": "Watched through its services."
+   },
+   {
+    "resource": "prod-web-scaling",
+    "kind": "scalable_target",
+    "title": "Scaling target",
+    "why": "Scaling settings, no metrics of its own."
+   }
+  ],
+  "unsupported": []
+ },
  "tier2": [
   {
    "name": "connection_pool_saturation",
@@ -877,6 +994,46 @@
   "outside_iac": [],
   "external_mode": "complement"
  },
+ "naming": {
+  "prefix": "prod",
+  "separator": "-",
+  "made_using": {
+   "MadeUsing": "gaugeloom"
+  },
+  "names": {
+   "page_topic": "prod-alerts-page",
+   "ticket_topic": "prod-alerts-ticket",
+   "dashboard": "prod-overview",
+   "rules": "prod-alerts"
+  },
+  "tf_prefix": "observability",
+  "cfn_prefix": "Observability",
+  "conventions": {
+   "separator": "-",
+   "prefix": "prod",
+   "tf": {
+    "name_expr": null,
+    "name_expr_assumed": false,
+    "tags_mode": "literal",
+    "tags_ref": null,
+    "variables": []
+   },
+   "cfn": {
+    "name_lead": null,
+    "tags": {}
+   },
+   "tags_literal": {
+    "Environment": "prod",
+    "Team": "web"
+   },
+   "evidence": [
+    "6 of 6 resource names start with `prod-`",
+    "resources repeat the same literal tags: Environment, Team"
+   ]
+  }
+ },
+ "layout": null,
+ "units": [],
  "improvements": [
   {
    "id": "prod-db-cpu-add-actions",
@@ -884,11 +1041,14 @@
    "priority": "recommended",
    "target": "prod-db-cpu",
    "where": "aws_cloudwatch_metric_alarm.db_cpu",
+   "attribute": "alarm_actions, ok_actions",
+   "before": "none (no action on any state change)",
+   "after": "the ticket topic",
    "title": "Alarm prod-db-cpu notifies nobody",
    "why": "It has no alarm actions, so it changes state in the console and nobody hears about it. You already have the topic prod-web-alerts; you can point it there instead.",
    "change": {
-    "cloudformation": "# in aws_cloudwatch_metric_alarm.db_cpu.Properties\nAlarmActions:\n  - !Ref GaugeloomTicketTopic\nOKActions:\n  - !Ref GaugeloomTicketTopic",
-    "terraform": "# in aws_cloudwatch_metric_alarm.db_cpu\nalarm_actions = [aws_sns_topic.gaugeloom_ticket.arn]\nok_actions    = [aws_sns_topic.gaugeloom_ticket.arn]",
+    "cloudformation": "# in aws_cloudwatch_metric_alarm.db_cpu.Properties\nAlarmActions:\n  - !Ref ObservabilityTicketTopic\nOKActions:\n  - !Ref ObservabilityTicketTopic",
+    "terraform": "# in aws_cloudwatch_metric_alarm.db_cpu\nalarm_actions = [aws_sns_topic.observability_ticket.arn]\nok_actions    = [aws_sns_topic.observability_ticket.arn]",
     "cdk": "alarm.addAlarmAction(new cw_actions.SnsAction(topic)); alarm.addOkAction(new cw_actions.SnsAction(topic));"
    }
   },
@@ -898,6 +1058,9 @@
    "priority": "recommended",
    "target": "/ecs/prod-web",
    "where": "aws_cloudwatch_log_group.web",
+   "attribute": "retention_in_days",
+   "before": "not set (logs are kept forever)",
+   "after": "30 days",
    "title": "Log group /ecs/prod-web keeps logs forever",
    "why": "No retention is set, so storage grows without limit. 30 days is a common default; raise it if an audit rule needs longer.",
    "change": {
@@ -912,6 +1075,9 @@
    "priority": "optional",
    "target": "prod-cluster",
    "where": "aws_ecs_cluster.main",
+   "attribute": "setting containerInsights",
+   "before": "off",
+   "after": "enabled (billed as custom metrics)",
    "title": "prod-cluster: Container Insights is off",
    "why": "Task-level CPU, memory and running-task counts need it (the Tier 2 task-count suggestion relies on it). It is billed as custom metrics.",
    "change": {
@@ -923,11 +1089,11 @@
  ],
  "stage": "code",
  "file_hashes": {
-  "cloudwatch/alarms.yaml": "6bb3bb49931ac866f77883f976da5de42702397341193c194a9f13ae9f054a62",
-  "cloudwatch/dashboard.json": "47b661b9619de6998e47ab6d174ef3a67d207299455f5598d93ad6e304bc8b41",
-  "grafana/dashboard.json": "ddb289ac0eb112d6cdbedbcde413f12009f4359787a41ff8fdbcf22090c9262c",
-  "iac-patch/changes.md": "224165f69f47f87cfaa360d54b921d99002b876bd714308c82d21ea129313f98",
-  "iac-patch/gaugeloom-observability.tf": "777fa03b9e45edff7402424187317dad9b30e9e35ce13fb80694cc42b4a8a9b2",
-  "iac-patch/gaugeloom-dashboard.json.tftpl": "f933c59c8b20bfd949c6721a5fae7d4f5607041af00a12458e620ac943140b6f"
+  "cloudwatch/alarms.yaml": "a1c6b17e84dd79c513e3626b210881452944f4b03f3badaba475ffb53c27dea7",
+  "cloudwatch/dashboard.json": "44e6e3fc9486e8c77fa6951d10910662a111d3f40fef9b006e854ae47fd31674",
+  "grafana/dashboard.json": "8f5e22871312a81b5ef5a644d471510e4ae08b838f9ab463a844b905c89487d0",
+  "iac-patch/changes.md": "07d390c6877d0ddc3c04ace29e16eef7480e149475d7cfdc00ddcdefa3bca7a7",
+  "iac-patch/observability.tf": "e7556a6dd9b74f35b4dd399068c204f3fe64ad198d254bc31bba1426886c1077",
+  "iac-patch/observability-dashboard.json.tftpl": "ec2134624236f62b2f39d7adfef0b5d940a495d9fc744abef19b04b72bfd12e9"
  }
 }

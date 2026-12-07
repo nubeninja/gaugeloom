@@ -18,7 +18,12 @@ runs it, conducts the interview, and explains the result.
   `sam deploy` or anything that changes infrastructure. Generate files; the user deploys them.
 - Never edit the user's IaC files without approval. `iac-patch/` is a proposal; apply only
   the items the user approves, then show the diff.
-- Never parse HCL. Terraform and OpenTofu are read from state JSON or plan JSON only.
+- Never parse HCL. Terraform and OpenTofu are read from state JSON or plan JSON only. For
+  Terragrunt, `terragrunt.hcl` files are found by name, never read.
+- Generated resources carry no tool name. Names, labels, descriptions and dashboard titles follow
+  the repo's own naming pattern (detected from its resources); the only place "gaugeloom" appears
+  is the tag `MadeUsing = gaugeloom` (key `MadeUsing`, value `gaugeloom`) on every resource that
+  can be tagged. Never add the tool name anywhere else, and never hand-edit it back in.
 - Never finish a run without the round-1 interview, unless the user explicitly says to use
   defaults. A missing plan or state is not a reason to skip it: the core questions need no IaC.
 - Never design from memory. If the engine cannot run, say why and what file would let it run.
@@ -38,7 +43,8 @@ All commands run from any directory with Python 3.10+ and PyYAML:
 
 ```bash
 GL="python3 <directory of this SKILL.md>/scripts/run.py"   # installed plugin: ${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom
-$GL inventory <iac...> -o inventory.json           # read IaC
+$GL inventory <iac...> -o inventory.json           # read IaC (Terragrunt: one JSON per unit, or UNIT=path)
+$GL units <repo-dir>                               # list Terragrunt units (file names only) and the plan commands
 $GL questions --no-iac -o out                      # core questions, before the IaC is read
 $GL questions inventory.json -o out [--hints openapi.yaml README.md]
 $GL questions inventory.json -o out --answers out/answers.yaml   # follow-ups + questions the IaC adds
@@ -77,6 +83,7 @@ Identify the input format and get the file the engine reads:
 | Terraform (applied) | state JSON | `terraform show -json > state.json` (no plan, no provider calls) |
 | Terraform (not applied yet) | plan JSON | `terraform plan -out plan.out && terraform show -json plan.out > plan.json` |
 | OpenTofu | state or plan JSON, plus `--format opentofu` | same with `tofu` |
+| Terragrunt | one state or plan JSON per unit, all in one `inventory` run | see "Terragrunt" below |
 | SAM | the template (read directly; warns about implicit resources) | `sam build` output is better |
 
 Prefer state JSON for a stack that is already applied: it needs no plan and makes no
@@ -90,6 +97,32 @@ lookups such as `Vpc.fromLookup` call AWS unless `cdk.context.json` already hold
 user runs them or gives an explicit go-ahead. Pass CloudFormation parameter values with `--param Key=Value` when defaults
 are missing. One run covers one stack; for several stacks, ask which to cover first and run
 once per stack.
+
+Run Terraform from the root module that calls all the others (often `environment/<env>/`), not
+from one module: that plan or state holds every resource of every module, with names, counts and
+`for_each` already resolved, which is more than reading the `.tf` files would give. One run designs
+one region. When a repo has several workspaces, environments or regions, produce one JSON per
+workspace or root module and run once per region; gaugeloom does not merge regions yet, so say so
+when the stack is multi-region (for example an Aurora global database or a failover region).
+
+**Terragrunt.** A repo with `terragrunt.hcl` files (run `$GL units <repo>` to list them) is many root
+modules, so there is no single plan. Each unit is one plan or state JSON; pass them all to one
+`inventory` run, named after the unit (`$GL inventory app=app.json db=db.json`, or paths whose folder
+names are the units). Never read the HCL to guess values. Ask before planning, because it needs
+credentials and reads the remote state. The commands, to be checked against `terragrunt run --help`
+for the installed version:
+
+- all units: `terragrunt run --all plan --out-dir ./tfplans --json-out-dir ./tfplans` writes a
+  `tfplan.json` per unit (`run-all` is the deprecated spelling)
+- one unit: `terragrunt run -- plan -out=tf.plan`, then `terragrunt run -- show -json tf.plan > plan.json`
+- state instead of plan: `terragrunt run -- show -json > state.json` (nothing is planned)
+
+The inventory then qualifies every resource as `unit:address`, so the same name in two units stays two
+resources, and alert titles get ` [unit]` when the same alert exists in several. Cross-unit `dependency`
+links are not in any plan, so they are not linked: say so. Dimensions of alarms become stack parameters
+(variables), because a resource in one unit cannot be referenced from another. The patch for a
+Terragrunt repo adds a `terragrunt-unit.hcl` snippet for a new observability unit. Several regions are
+still designed one run each.
 
 ### 2. Build the inventory and review it
 
@@ -113,7 +146,8 @@ gives the whole round 1 at once.
 
 Lead with discovery, in 2 or 3 lines: what was found, what is already monitored, what is unsupported.
 Then ask `dashboard_home` first. The engine has already chosen a suggestion from the discovery
-(Grafana or Prometheus in the IaC points to self-hosted Grafana; Kubernetes or Amazon Managed
+(Grafana or Prometheus in the IaC points to self-hosted Grafana; a CloudWatch dashboard already in
+the IaC points to CloudWatch, so the design builds on it; otherwise Kubernetes or Amazon Managed
 Prometheus points to Grafana Cloud; plain AWS-managed services point to CloudWatch), put it first with
 "(Recommended)", and written the reason in its description. Show that reason; never recommend a
 platform the engine did not. Its `notes` (several regions, a vendor tool gaugeloom cannot write to)
@@ -161,6 +195,17 @@ EC2, self-hosted or Cloud). Open the page for the user (`open` on macOS, `xdg-op
 command prints) and lead your reply with it: one line on what it shows, then ask them to review it. They can edit any threshold, severity or
 on/off in the page and press Export edits to get `edits.json`. No code is generated until they approve.
 
+What the page shows, top to bottom, and how to talk about it:
+
+- **What gaugeloom read**: every resource in the plan, state or template, as counts (read, watched,
+  read but not watched, unknown types, nothing to watch) and one line per resource left out with the
+  reason. Use it to answer "did it read everything?": point to this panel, not to the inventory.
+- **Already in your IaC**: the graphs of each CloudWatch dashboard the IaC defines. When one exists,
+  present the design as additions to it plus alarms: the generated CloudWatch dashboard leaves out
+  graphs that are already there (the cards say which), and the alarms still cover those metrics.
+- Then journeys and SLOs, and one section per purpose (edge, load balancing, compute, data,
+  messaging, network), each resource under its own heading.
+
 **Edits and learning.** When the user brings `edits.json`, run `learn OUT edits.json`; it writes
 `overrides.yaml` and prints `worth a look:` lines for the few edits that matter (an unreachable
 threshold, a user-facing alert turned off, a page with nobody on call, a page threshold raised over
@@ -182,9 +227,11 @@ Edits are limited to threshold, severity and on/off, so no unverified metric nam
   sample data, showing what is watched and where each alert fires (always written)
 - `metrics-and-alerts.md`: every metric and alert in plain language (always written)
 - `iac-patch/` (when `integration` is `existing_iac`): `changes.md`, plus
-  `cloudformation-additions.yaml` or `gaugeloom-observability.tf` with its dashboard template.
-  Alarms reference the user's resources (`!GetAtt`, `aws_lb.web.arn_suffix`). CDK gets
-  `changes.md` only, since `cdk.out` is not the source
+  `cloudformation-additions.yaml` or `observability.tf` with `observability-dashboard.json.tftpl`
+  (and `terragrunt-unit.hcl` for separate Terragrunt units). Names, tags and labels follow the repo's
+  own pattern, and every taggable resource carries `MadeUsing = gaugeloom`. Alarms reference the
+  user's resources (`!GetAtt`, `aws_lb.web.arn_suffix`). CDK gets `changes.md` only, since `cdk.out`
+  is not the source
 - `design.json`, `inventory.json`, `answers-used.yaml` for traceability
 
 A re-run stops if you edited a generated file (it records a hash of each); pass `--force` only after
@@ -194,12 +241,18 @@ missing) go to the user.
 
 ### 5. Review improvements and get approval
 
-When `iac-patch/changes.md` exists, show its numbered list: the alerts to add (item 1) and each
-fix to what is already there (2.1, 2.2, ...: alarms that notify nobody, thresholds that differ,
-log groups without retention, missing access logs, Container Insights, tracing). Ask which
-items to apply. Apply only the approved ones: merge the CloudFormation additions into the
-template, or copy the `.tf` and `.tftpl` files into the module, and edit the named resources.
-Show the diff afterwards. Never run `terraform plan` or `apply`, or deploy; the user does.
+When `iac-patch/changes.md` exists, show it to the user: it is the review explanation. It opens with
+what was added and modified in numbers, then how the new code follows the repo (the name prefix and
+separator, how tags are written, which names are assumed), then **1. Added** (every new resource with
+its name and tags) and **2. Modified** (each fix to what is already there, with the attribute, what
+it is now and what it becomes: alarms that notify nobody, thresholds that differ, log groups
+without retention, missing access logs, Container Insights, tracing), then what was not changed.
+Ask which items to apply. Apply only the approved ones, in the repo's own file layout and style
+(the patch files are a proposal: put the resources where this repo keeps such things, and keep its
+naming and tag expressions as written in `changes.md`). Merge the CloudFormation additions into the
+template, or copy the `.tf` and `.tftpl` content into the module, and edit the named resources.
+Do not rename anything to include the tool name. Show the diff afterwards. Never run `terraform plan`
+or `apply`, `terragrunt apply`, or deploy; the user does.
 
 ### 6. Deliver
 
@@ -209,6 +262,14 @@ Point to `preview/dashboard.html` to see the result and to `observability-design
 full reasoning. Offer the deploy commands from the report
 but never run them. When the user disagrees with an alert, have them edit it in the preview (or change the answer that
 drives it, or `--budget`), run `learn`, and re-run `design`; do not hand-edit generated files unless asked.
+
+## Slash commands
+
+The plugin also ships commands in `commands/` that start this workflow or a part of it:
+`/gaugeloom:design` (this whole workflow), `quick` (defaults, preview only), `review` (audit what
+exists), `explain` (one alert), `proposal` (a one-page write-up from `design.json`), `example`
+(bundled example), `learn` (`edits.json`), `apply` (approved `iac-patch/` items), `check` and `help`.
+Every hard rule above applies to them too.
 
 ## How the design decides (summary)
 
@@ -235,7 +296,13 @@ Details and the reasoning to give users: `references/alert-design.md`.
   the user had no baseline.
 - Prometheus metric names follow YACE's naming code; only `aws_ec2_cpuutilization_maximum` is
   confirmed from YACE's README. Recommend checking one scrape before relying on the rules.
-- Resource types without a map entry are not monitored; say which ones.
+- Resource types without a map entry are not monitored; the coverage panel and the report's
+  Coverage section list them with the reason. Say which ones matter.
+- Names that use `${local.x}` or a variable are inferred from the resources' names, because a local's
+  value is not in a plan; `changes.md` marks them "assumed". Terraform dashboards and SNS
+  subscriptions cannot be tagged, so they carry no `MadeUsing` tag.
+- One region per run. Route 53 health check metrics exist only in us-east-1, and Aurora global
+  database lag is published by the secondary region, so both are listed as left out with that reason.
 - Region is unknown for CloudFormation and CDK; without `--region`, YACE defaults to
   us-east-1 and the report says so.
 

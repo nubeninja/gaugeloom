@@ -21,7 +21,7 @@ design is in [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
 | Area | In v0.1 | Later |
 |---|---|---|
-| IaC input | CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (state or plan JSON) | Pulumi, Bicep, Kubernetes |
+| IaC input | CloudFormation, CDK (after `cdk synth`), Terraform and OpenTofu (state or plan JSON), Terragrunt (one state or plan JSON per unit, `terragrunt.hcl` found by name only) | Pulumi, Bicep, Kubernetes |
 | Cloud | AWS | Azure, GCP |
 | Metrics | Tier 1: CloudWatch default metrics. Tier 2: suggested custom metrics | Logs, traces, app metrics |
 | Outputs | CloudWatch dashboard + alarms; Prometheus rules + YACE config; Grafana dashboard; dashboard preview and metric catalog; IaC patch for CloudFormation and Terraform/OpenTofu, applied only after approval (Parth, 2026-12-06) | CDK constructs; Datadog |
@@ -35,6 +35,7 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 
 - Two readers for four formats: CDK goes through the CloudFormation reader after `cdk synth`;
   OpenTofu shares the Terraform reader via plan or state JSON (`terraform show -json`). Never parse HCL directly.
+- Generated resources carry no tool name: names, labels and tag styles follow the repo's own pattern (`conventions.py`), and the only mark is the tag `MadeUsing = gaugeloom` (Parth, 2026-12-07). `iac-patch/changes.md` explains what is added and what is modified.
 - The inventory is the contract: one architecture in all four formats must give an identical
   inventory. Unresolved values are flagged, never guessed.
 - The metric map is reviewed YAML data, one entry per AWS resource type, not prompt text.
@@ -55,6 +56,11 @@ automatic apply. Anything outside this goes to "Later" in docs/PLAN.md.
 - The repo ships its own marketplace, `gaugeloom-solo`. Install from armory or the repo, never
   both, or the skill loads twice.
 - Marketplace names must avoid npm, pip, uv, cargo, github and gh.
+- Releases are tag-driven (`vX.Y.Z`, see docs/RELEASING.md). Users only get an update when the
+  plugin.json version changes, so bump it with `python tools/release.py bump X.Y.Z`, which keeps
+  plugin.json, SKILL.md, pyproject.toml and CHANGELOG.md in step.
+- Slash commands live in `commands/` and drive the same engine; each must be listed in the README
+  and in `commands/help.md` (tests enforce it).
 
 ## Open decisions (ask Parth, do not decide silently)
 

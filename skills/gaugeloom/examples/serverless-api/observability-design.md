@@ -21,6 +21,12 @@ Improvements found: 3 (1 recommended, 2 optional).
 
 Each comes with the exact change in your IaC format in the list above; nothing is applied until you approve it.
 
+## Coverage
+
+Read 21 resources from the IaC: 10 watched, 1 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 8 that only wire others together (routes, subscriptions, add-ons), 2 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
+
+- API Gateway stage `v1`: Watched through its API (the Stage dimension).
+
 ## Journeys and SLOs
 
 | Journey | Entry point | Availability SLO | p99 target | Error budget (30 days) |
@@ -48,11 +54,11 @@ Every alert names why it exists and what the responder does first.
 | **prod-fulfil-order: duration close to the timeout** | latency (Duration) | 24000: 80% of the 30s timeout configured in IaC | Invocations that reach the timeout fail; this fires while they still succeed. | Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
 | **prod-fulfil-order: error rate above threshold** | errors (Errors) | 1.5: 3x your stated baseline error rate 0.5% | Failed invocations of a worker or job are failed work; nobody else will notice. | Open the function's log group for the error pattern; check the last deploy and downstream throttling. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
 | **prod-fulfil-order: invocations throttled** | saturation (Throttles) | 1: any throttling for 5 minutes in a row | Throttled invocations are rejected work: callers retry or drop it. | Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
-| **prod-nightly-report: asynchronous events dropped** | errors (AsyncEventsDropped) | 0: any dropped event | Dropped asynchronous events are lost work with no error returned to anyone. | Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can. | [doc](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) |
-| **prod-nightly-report: duration close to the timeout** | latency (Duration) | 240000: 80% of the 300s timeout configured in IaC | Invocations that reach the timeout fail; this fires while they still succeed. | Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
-| **prod-nightly-report: error rate above threshold** | errors (Errors) | 1.5: 3x your stated baseline error rate 0.5% | Failed invocations of a worker or job are failed work; nobody else will notice. | Open the function's log group for the error pattern; check the last deploy and downstream throttling. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
-| **prod-nightly-report: scheduled run missed** | errors (Invocations) | 1: no invocation in one schedule interval | Batch work needs an absence alert: a job that never starts raises no error. | Check the rule is enabled and its target permission; run the job by hand if the window matters. | [doc](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html) |
-| **prod-nightly-report: invocations throttled** | saturation (Throttles) | 1: any throttling for 5 minutes in a row | Throttled invocations are rejected work: callers retry or drop it. | Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
+| **Lambda function prod-nightly-report: asynchronous events dropped** | errors (AsyncEventsDropped) | 0: any dropped event | Dropped asynchronous events are lost work with no error returned to anyone. | Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can. | [doc](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) |
+| **Lambda function prod-nightly-report: duration close to the timeout** | latency (Duration) | 240000: 80% of the 300s timeout configured in IaC | Invocations that reach the timeout fail; this fires while they still succeed. | Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
+| **Lambda function prod-nightly-report: error rate above threshold** | errors (Errors) | 1.5: 3x your stated baseline error rate 0.5% | Failed invocations of a worker or job are failed work; nobody else will notice. | Open the function's log group for the error pattern; check the last deploy and downstream throttling. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
+| **EventBridge rule prod-nightly-report: scheduled run missed** | errors (Invocations) | 1: no invocation in one schedule interval | Batch work needs an absence alert: a job that never starts raises no error. | Check the rule is enabled and its target permission; run the job by hand if the window matters. | [doc](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html) |
+| **Lambda function prod-nightly-report: invocations throttled** | saturation (Throttles) | 1: any throttling for 5 minutes in a row | Throttled invocations are rejected work: callers retry or drop it. | Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
 | **prod-orders: read throttling** | saturation (ReadThrottleEvents) | 10: more than 10 throttled reads a minute for 5 minutes; SDK retries absorb fewer ⚠ review | Sustained throttling turns into latency and errors once SDK retries run out. | Find the hot key or the capacity limit (provisioned tables) and adjust capacity or key design. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
 | **prod-orders: write throttling** | saturation (WriteThrottleEvents) | 10: more than 10 throttled writes a minute for 5 minutes ⚠ review | Throttled writes are lost or delayed writes once retries run out. | Find the hot partition or the capacity limit and adjust capacity or key design. | [AWS recommended](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html) |
 | **Place and track orders: error budget burning 6.0x too fast** | errors (SLO burn rate) | 0.6: error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO | Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error budget. | Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. | [doc](https://sre.google/workbook/alerting-on-slos/) |
@@ -60,7 +66,7 @@ Every alert names why it exists and what the responder does first.
 
 ## Considered, not alerted
 
-- prod-nightly-report: target invocation failed (ticket): over the alert budget of 15; kept on the dashboard.
+- EventBridge rule prod-nightly-report: target invocation failed (ticket): over the alert budget of 15; kept on the dashboard.
 - prod-fulfil-order: near its reserved concurrency (ticket): over the alert budget of 15; kept on the dashboard.
 - prod-orders-api: 4XX error rate above 5% (ticket): over the alert budget of 15; kept on the dashboard.
 - prod-alerts: notifications failing (ticket): over the alert budget of 15; kept on the dashboard.
@@ -119,7 +125,7 @@ Metric names, dimensions and statistics were checked against AWS documentation. 
 ```bash
 # CloudWatch alarms, SNS topics and dashboard as one stack
 aws cloudformation deploy --template-file cloudwatch/alarms.yaml \
-  --stack-name prod-gaugeloom \
+  --stack-name prod-alerts \
   --parameter-overrides AlertEmail=you@example.com
 ```
 

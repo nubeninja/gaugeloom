@@ -6,6 +6,9 @@
    - `CFN_KINDS` and `TF_KINDS`
    - the name property in `CFN_NAME_PROP` and `TF_NAME_ATTR`
    - props in `_cfn_props` and `_tf_props`
+   - a type with no metrics of its own goes in `IGNORED_PREFIXES` / `TF_IGNORED_PREFIXES` (it is
+     still counted under `read.no_metrics`). Check a new prefix does not swallow other types: the
+     old `aws_route` prefix hid every `aws_route53_*` resource
 2. Add relations if the kind connects to others.
 3. Add the kind to `data/metric-map.yaml`:
    - `namespace` and `dimensions`
@@ -13,6 +16,10 @@
    - `alarms`
    - `slo` if it is an entry point
    - `tier2`
+   - `skip_reason` when `applies_when` can leave it out (shown in the coverage panel)
+   - the kind under one `display.groups` entry and a name in `display.titles`
+   - a kind that is read but has no metrics worth watching goes under `not_monitored` with the reason
+   - an `about` line for every new dashboard metric
 4. **Verify every metric against AWS documentation before merging.** Check the exact name and
    casing, the namespace, the dimension set (some metrics need a dimension pair), the unit, and
    the statistic. Put the page in `source`. If the CloudWatch recommended-alarms page and the

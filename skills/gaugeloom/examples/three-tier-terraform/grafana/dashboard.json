@@ -1,8 +1,8 @@
 {
-  "title": "prod (gaugeloom)",
-  "uid": "gaugeloom-prod",
+  "title": "prod-overview",
+  "uid": "prod-overview",
   "tags": [
-    "gaugeloom",
+    "MadeUsing:gaugeloom",
     "prod"
   ],
   "timezone": "browser",
@@ -228,7 +228,7 @@
     },
     {
       "type": "row",
-      "title": "prod-web (ecs service)",
+      "title": "prod-web-alb (load balancer)",
       "id": 4,
       "gridPos": {
         "h": 1,
@@ -240,7 +240,7 @@
     },
     {
       "type": "timeseries",
-      "title": "prod-web: traffic",
+      "title": "prod-web-alb: traffic",
       "id": 5,
       "datasource": {
         "type": "cloudwatch",
@@ -251,6 +251,310 @@
         "w": 6,
         "x": 0,
         "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "RequestCount",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-alb: errors",
+      "id": 6,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HTTPCode_Target_5XX_Count",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HTTPCode_ELB_5XX_Count",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "b"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-alb: latency",
+      "id": 7,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "TargetResponseTime",
+          "statistic": "p99",
+          "dimensions": {
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-alb: saturation",
+      "id": 8,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "RejectedConnectionCount",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "prod-web-tg (target group)",
+      "id": 9,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-tg: errors",
+      "id": 10,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "UnHealthyHostCount",
+          "statistic": "Maximum",
+          "dimensions": {
+            "TargetGroup": "$ProdWebTgTargetGroup",
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web-tg: saturation",
+      "id": 11,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 19
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "${datasource}"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "region": "default",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HealthyHostCount",
+          "statistic": "Minimum",
+          "dimensions": {
+            "TargetGroup": "$ProdWebTgTargetGroup",
+            "LoadBalancer": "$ProdWebAlbLoadBalancer"
+          },
+          "matchExact": true,
+          "period": "",
+          "id": "a"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "prod-web (ecs service)",
+      "id": 12,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-web: traffic",
+      "id": 13,
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 28
       },
       "targets": [
         {
@@ -285,7 +589,7 @@
     {
       "type": "timeseries",
       "title": "prod-web: saturation",
-      "id": 6,
+      "id": 14,
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -294,7 +598,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 10
+        "y": 28
       },
       "targets": [
         {
@@ -349,224 +653,20 @@
     },
     {
       "type": "row",
-      "title": "prod-web-alb (load balancer)",
-      "id": 7,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 18
-      },
-      "collapsed": false
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-alb: traffic",
-      "id": 8,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 0,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "RequestCount",
-          "statistic": "Sum",
-          "dimensions": {
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-alb: errors",
-      "id": 9,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 6,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "HTTPCode_Target_5XX_Count",
-          "statistic": "Sum",
-          "dimensions": {
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "HTTPCode_ELB_5XX_Count",
-          "statistic": "Sum",
-          "dimensions": {
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "b"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-alb: latency",
-      "id": 10,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 12,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "TargetResponseTime",
-          "statistic": "p99",
-          "dimensions": {
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-alb: saturation",
-      "id": 11,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 18,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "RejectedConnectionCount",
-          "statistic": "Sum",
-          "dimensions": {
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "row",
       "title": "prod-db (rds instance)",
-      "id": 12,
+      "id": 15,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 27
+        "y": 36
       },
       "collapsed": false
     },
     {
       "type": "timeseries",
       "title": "prod-db: traffic",
-      "id": 13,
+      "id": 16,
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -575,7 +675,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 28
+        "y": 37
       },
       "targets": [
         {
@@ -609,7 +709,7 @@
     {
       "type": "timeseries",
       "title": "prod-db: latency",
-      "id": 14,
+      "id": 17,
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -618,7 +718,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 28
+        "y": 37
       },
       "targets": [
         {
@@ -672,7 +772,7 @@
     {
       "type": "timeseries",
       "title": "prod-db: saturation",
-      "id": 15,
+      "id": 18,
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -681,7 +781,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 28
+        "y": 37
       },
       "targets": [
         {
@@ -755,19 +855,19 @@
     {
       "type": "row",
       "title": "prod-web-alerts (sns topic)",
-      "id": 16,
+      "id": 19,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 45
       },
       "collapsed": false
     },
     {
       "type": "timeseries",
       "title": "prod-web-alerts: errors",
-      "id": 17,
+      "id": 20,
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -776,7 +876,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 37
+        "y": 46
       },
       "targets": [
         {
@@ -794,106 +894,6 @@
           "statistic": "Sum",
           "dimensions": {
             "TopicName": "prod-web-alerts"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "row",
-      "title": "prod-web-tg (target group)",
-      "id": 18,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 45
-      },
-      "collapsed": false
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-tg: errors",
-      "id": 19,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 0,
-        "y": 46
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "UnHealthyHostCount",
-          "statistic": "Maximum",
-          "dimensions": {
-            "TargetGroup": "$ProdWebTgTargetGroup",
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
-          },
-          "matchExact": true,
-          "period": "",
-          "id": "a"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-web-tg: saturation",
-      "id": 20,
-      "datasource": {
-        "type": "cloudwatch",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 6,
-        "y": 46
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "cloudwatch",
-            "uid": "${datasource}"
-          },
-          "queryMode": "Metrics",
-          "metricQueryType": 0,
-          "metricEditorMode": 0,
-          "region": "default",
-          "namespace": "AWS/ApplicationELB",
-          "metricName": "HealthyHostCount",
-          "statistic": "Minimum",
-          "dimensions": {
-            "TargetGroup": "$ProdWebTgTargetGroup",
-            "LoadBalancer": "$ProdWebAlbLoadBalancer"
           },
           "matchExact": true,
           "period": "",

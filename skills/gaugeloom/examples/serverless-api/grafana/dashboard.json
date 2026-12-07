@@ -1,8 +1,8 @@
 {
-  "title": "prod (gaugeloom)",
-  "uid": "gaugeloom-prod",
+  "title": "prod-overview",
+  "uid": "prod-overview",
   "tags": [
-    "gaugeloom",
+    "MadeUsing:gaugeloom",
     "prod"
   ],
   "timezone": "browser",
@@ -262,7 +262,7 @@
     },
     {
       "type": "row",
-      "title": "prod-orders (dynamodb table)",
+      "title": "prod-create-order (lambda function)",
       "id": 8,
       "gridPos": {
         "h": 1,
@@ -274,7 +274,7 @@
     },
     {
       "type": "timeseries",
-      "title": "prod-orders: traffic",
+      "title": "prod-create-order: traffic",
       "id": 9,
       "datasource": {
         "type": "prometheus",
@@ -285,232 +285,6 @@
         "w": 6,
         "x": 0,
         "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_consumed_read_capacity_units_sum{dimension_TableName=\"prod-orders\"}"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_consumed_write_capacity_units_sum{dimension_TableName=\"prod-orders\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-orders: errors",
-      "id": 10,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 6,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_system_errors_sum{dimension_TableName=\"prod-orders\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-orders: latency",
-      "id": 11,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 12,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_successful_request_latency_average{dimension_TableName=\"prod-orders\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-orders: saturation",
-      "id": 12,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 18,
-        "y": 19
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_read_throttle_events_sum{dimension_TableName=\"prod-orders\"}"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_dynamodb_write_throttle_events_sum{dimension_TableName=\"prod-orders\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "row",
-      "title": "prod-nightly-report (event rule)",
-      "id": 13,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 27
-      },
-      "collapsed": false
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-nightly-report: traffic",
-      "id": 14,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 0,
-        "y": 28
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_events_invocations_sum{dimension_RuleName=\"prod-nightly-report\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-nightly-report: errors",
-      "id": 15,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 6,
-        "y": 28
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "aws_events_failed_invocations_sum{dimension_RuleName=\"prod-nightly-report\"}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "row",
-      "title": "prod-create-order (lambda function)",
-      "id": 16,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 36
-      },
-      "collapsed": false
-    },
-    {
-      "type": "timeseries",
-      "title": "prod-create-order: traffic",
-      "id": 17,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 0,
-        "y": 37
       },
       "targets": [
         {
@@ -532,7 +306,7 @@
     {
       "type": "timeseries",
       "title": "prod-create-order: errors",
-      "id": 18,
+      "id": 10,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -541,7 +315,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 37
+        "y": 19
       },
       "targets": [
         {
@@ -563,7 +337,7 @@
     {
       "type": "timeseries",
       "title": "prod-create-order: latency",
-      "id": 19,
+      "id": 11,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -572,7 +346,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 37
+        "y": 19
       },
       "targets": [
         {
@@ -594,7 +368,7 @@
     {
       "type": "timeseries",
       "title": "prod-create-order: saturation",
-      "id": 20,
+      "id": 12,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -603,7 +377,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 37
+        "y": 19
       },
       "targets": [
         {
@@ -633,19 +407,19 @@
     {
       "type": "row",
       "title": "prod-fulfil-order (lambda function)",
-      "id": 21,
+      "id": 13,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 45
+        "y": 27
       },
       "collapsed": false
     },
     {
       "type": "timeseries",
       "title": "prod-fulfil-order: traffic",
-      "id": 22,
+      "id": 14,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -654,7 +428,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 46
+        "y": 28
       },
       "targets": [
         {
@@ -676,7 +450,7 @@
     {
       "type": "timeseries",
       "title": "prod-fulfil-order: errors",
-      "id": 23,
+      "id": 15,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -685,7 +459,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 46
+        "y": 28
       },
       "targets": [
         {
@@ -707,7 +481,7 @@
     {
       "type": "timeseries",
       "title": "prod-fulfil-order: latency",
-      "id": 24,
+      "id": 16,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -716,7 +490,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 46
+        "y": 28
       },
       "targets": [
         {
@@ -738,7 +512,7 @@
     {
       "type": "timeseries",
       "title": "prod-fulfil-order: saturation",
-      "id": 25,
+      "id": 17,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -747,7 +521,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 46
+        "y": 28
       },
       "targets": [
         {
@@ -777,19 +551,19 @@
     {
       "type": "row",
       "title": "prod-get-order (lambda function)",
-      "id": 26,
+      "id": 18,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 54
+        "y": 36
       },
       "collapsed": false
     },
     {
       "type": "timeseries",
       "title": "prod-get-order: traffic",
-      "id": 27,
+      "id": 19,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -798,7 +572,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 55
+        "y": 37
       },
       "targets": [
         {
@@ -820,7 +594,7 @@
     {
       "type": "timeseries",
       "title": "prod-get-order: errors",
-      "id": 28,
+      "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -829,7 +603,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 55
+        "y": 37
       },
       "targets": [
         {
@@ -851,7 +625,7 @@
     {
       "type": "timeseries",
       "title": "prod-get-order: latency",
-      "id": 29,
+      "id": 21,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -860,7 +634,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 55
+        "y": 37
       },
       "targets": [
         {
@@ -882,7 +656,7 @@
     {
       "type": "timeseries",
       "title": "prod-get-order: saturation",
-      "id": 30,
+      "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -891,7 +665,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 55
+        "y": 37
       },
       "targets": [
         {
@@ -921,19 +695,19 @@
     {
       "type": "row",
       "title": "prod-nightly-report (lambda function)",
-      "id": 31,
+      "id": 23,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 45
       },
       "collapsed": false
     },
     {
       "type": "timeseries",
       "title": "prod-nightly-report: traffic",
-      "id": 32,
+      "id": 24,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -942,7 +716,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 64
+        "y": 46
       },
       "targets": [
         {
@@ -964,7 +738,7 @@
     {
       "type": "timeseries",
       "title": "prod-nightly-report: errors",
-      "id": 33,
+      "id": 25,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -973,7 +747,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 64
+        "y": 46
       },
       "targets": [
         {
@@ -1003,7 +777,7 @@
     {
       "type": "timeseries",
       "title": "prod-nightly-report: latency",
-      "id": 34,
+      "id": 26,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1012,7 +786,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 64
+        "y": 46
       },
       "targets": [
         {
@@ -1034,7 +808,7 @@
     {
       "type": "timeseries",
       "title": "prod-nightly-report: saturation",
-      "id": 35,
+      "id": 27,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1043,7 +817,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 64
+        "y": 46
       },
       "targets": [
         {
@@ -1061,6 +835,232 @@
             "uid": "${datasource}"
           },
           "expr": "aws_lambda_concurrent_executions_maximum{dimension_FunctionName=\"prod-nightly-report\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "prod-orders (dynamodb table)",
+      "id": 28,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-orders: traffic",
+      "id": 29,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_consumed_read_capacity_units_sum{dimension_TableName=\"prod-orders\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_consumed_write_capacity_units_sum{dimension_TableName=\"prod-orders\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-orders: errors",
+      "id": 30,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_system_errors_sum{dimension_TableName=\"prod-orders\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-orders: latency",
+      "id": 31,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_successful_request_latency_average{dimension_TableName=\"prod-orders\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-orders: saturation",
+      "id": 32,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_read_throttle_events_sum{dimension_TableName=\"prod-orders\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_dynamodb_write_throttle_events_sum{dimension_TableName=\"prod-orders\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "prod-nightly-report (event rule)",
+      "id": 33,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 63
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-nightly-report: traffic",
+      "id": 34,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 64
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_events_invocations_sum{dimension_RuleName=\"prod-nightly-report\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-nightly-report: errors",
+      "id": 35,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 64
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_events_failed_invocations_sum{dimension_RuleName=\"prod-nightly-report\"}"
         }
       ],
       "fieldConfig": {

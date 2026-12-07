@@ -1,6 +1,6 @@
 [project]
 name = "gaugeloom"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "IaC-driven observability design for AWS: CloudWatch, Prometheus and Grafana"
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6"]

@@ -1,0 +1,33 @@
+name: New resource type or input format
+description: Ask gaugeloom to monitor another AWS service, or read another IaC format.
+labels: [resource-type, triage]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request type
+      options: [AWS resource type to monitor, IaC input format to read, Output backend to write]
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: The CloudFormation type, Terraform resource type, format or backend.
+      placeholder: "AWS::ElastiCache::ReplicationGroup / aws_elasticache_replication_group"
+    validations:
+      required: true
+  - type: textarea
+    id: signals
+    attributes:
+      label: What should be watched, and why?
+      description: The failures you care about, and metrics you know of. Links to AWS documentation help most; every metric is verified against it before it enters the map.
+      placeholder: "Evictions and replication lag: we lost sessions last quarter when ..."
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample IaC (optional)
+      description: A minimal, sanitized snippet. Never paste state files.
+      render: yaml

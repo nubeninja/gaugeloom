@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest a new command, output, question or behavior.
+labels: [enhancement, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first; if one matches, add a 👍 and your use case there instead. Check [the roadmap](https://github.com/nubeninja/gaugeloom/blob/main/docs/ROADMAP.md) too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: "We run two regions and want one design that covers the failover path."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should gaugeloom do? Commands, outputs or questions you imagine.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: importance
+    attributes:
+      label: How much does this matter to you?
+      options:
+        - Blocking my adoption
+        - Would use it weekly
+        - Nice to have
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to open a pull request for this.

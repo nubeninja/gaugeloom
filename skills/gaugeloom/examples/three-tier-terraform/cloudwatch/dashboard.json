@@ -112,7 +112,184 @@
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-web (ecs service)"
+        "markdown": "### Application Load Balancer: prod-web-alb"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-alb: traffic",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "RequestCount",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-alb: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_ELB_5XX_Count",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-alb: latency",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "p99"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 16,
+      "y": 8,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-alb: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "RejectedConnectionCount",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 14,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 20,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### Target group: prod-web-tg"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-tg: errors",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "UnHealthyHostCount",
+            "TargetGroup",
+            "<ProdWebTgTargetGroup>",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Maximum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 0,
+      "y": 21,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-tg: saturation",
+        "region": "eu-west-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HealthyHostCount",
+            "TargetGroup",
+            "<ProdWebTgTargetGroup>",
+            "LoadBalancer",
+            "<ProdWebAlbLoadBalancer>",
+            {
+              "stat": "Minimum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
+      "y": 21,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 27,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "### ECS service: prod-web"
       }
     },
     {
@@ -137,7 +314,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 8,
+      "y": 28,
       "width": 8,
       "height": 6
     },
@@ -174,133 +351,18 @@
         "period": 60
       },
       "x": 8,
-      "y": 8,
+      "y": 28,
       "width": 8,
       "height": 6
     },
     {
       "type": "text",
       "x": 0,
-      "y": 14,
+      "y": 34,
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-web-alb (load balancer)"
-      }
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-alb: traffic",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "RequestCount",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-alb: errors",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "HTTPCode_Target_5XX_Count",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Sum"
-            }
-          ],
-          [
-            "AWS/ApplicationELB",
-            "HTTPCode_ELB_5XX_Count",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 8,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-alb: latency",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "TargetResponseTime",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "p99"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 16,
-      "y": 15,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-alb: saturation",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "RejectedConnectionCount",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Sum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 21,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "text",
-      "x": 0,
-      "y": 27,
-      "width": 24,
-      "height": 1,
-      "properties": {
-        "markdown": "### prod-db (rds instance)"
+        "markdown": "### RDS instance: prod-db"
       }
     },
     {
@@ -323,7 +385,7 @@
         "period": 60
       },
       "x": 0,
-      "y": 28,
+      "y": 35,
       "width": 8,
       "height": 6
     },
@@ -356,7 +418,7 @@
         "period": 60
       },
       "x": 8,
-      "y": 28,
+      "y": 35,
       "width": 8,
       "height": 6
     },
@@ -398,18 +460,18 @@
         "period": 60
       },
       "x": 16,
-      "y": 28,
+      "y": 35,
       "width": 8,
       "height": 6
     },
     {
       "type": "text",
       "x": 0,
-      "y": 34,
+      "y": 41,
       "width": 24,
       "height": 1,
       "properties": {
-        "markdown": "### prod-web-alerts (sns topic)"
+        "markdown": "### SNS topic: prod-web-alerts"
       }
     },
     {
@@ -432,68 +494,6 @@
         "period": 60
       },
       "x": 0,
-      "y": 35,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "text",
-      "x": 0,
-      "y": 41,
-      "width": 24,
-      "height": 1,
-      "properties": {
-        "markdown": "### prod-web-tg (target group)"
-      }
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-tg: errors",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "UnHealthyHostCount",
-            "TargetGroup",
-            "<ProdWebTgTargetGroup>",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Maximum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 0,
-      "y": 42,
-      "width": 8,
-      "height": 6
-    },
-    {
-      "type": "metric",
-      "properties": {
-        "title": "prod-web-tg: saturation",
-        "region": "eu-west-1",
-        "metrics": [
-          [
-            "AWS/ApplicationELB",
-            "HealthyHostCount",
-            "TargetGroup",
-            "<ProdWebTgTargetGroup>",
-            "LoadBalancer",
-            "<ProdWebAlbLoadBalancer>",
-            {
-              "stat": "Minimum"
-            }
-          ]
-        ],
-        "view": "timeSeries",
-        "period": 60
-      },
-      "x": 8,
       "y": 42,
       "width": 8,
       "height": 6

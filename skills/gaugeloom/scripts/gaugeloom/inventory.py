@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from . import conventions as conv
 from . import observability as obs
 
 SCHEMA_VERSION = 1
@@ -57,6 +58,12 @@ CFN_KINDS = {
     "AWS::StepFunctions::StateMachine": "state_machine",
     "AWS::Serverless::StateMachine": "state_machine",
     "AWS::EKS::Cluster": "eks_cluster",
+    "AWS::EKS::Nodegroup": "eks_node_group",
+    "AWS::RDS::GlobalCluster": "rds_global_cluster",
+    "AWS::EC2::NatGateway": "nat_gateway",
+    "AWS::WAFv2::WebACL": "waf_web_acl",
+    "AWS::CertificateManager::Certificate": "acm_certificate",
+    "AWS::Route53::HealthCheck": "route53_health_check",
     "AWS::APS::Workspace": "prometheus_workspace",
     "AWS::Grafana::Workspace": "grafana_workspace",
 }
@@ -85,6 +92,13 @@ TF_KINDS = {
     "aws_sns_topic": "sns_topic",
     "aws_sfn_state_machine": "state_machine",
     "aws_eks_cluster": "eks_cluster",
+    "aws_eks_node_group": "eks_node_group",
+    "aws_rds_cluster_instance": "rds_instance",
+    "aws_rds_global_cluster": "rds_global_cluster",
+    "aws_nat_gateway": "nat_gateway",
+    "aws_wafv2_web_acl": "waf_web_acl",
+    "aws_acm_certificate": "acm_certificate",
+    "aws_route53_health_check": "route53_health_check",
     "aws_prometheus_workspace": "prometheus_workspace",
     "aws_grafana_workspace": "grafana_workspace",
 }
@@ -105,6 +119,8 @@ CFN_HELPERS = {
     "AWS::CloudWatch::CompositeAlarm",
     "AWS::ApiGateway::Deployment",
     "AWS::ApiGatewayV2::Deployment",
+    "AWS::WAFv2::WebACLAssociation",
+    "AWS::EKS::Addon",
 }
 
 # Types with no monitoring design of their own (networking, identity, packaging).
@@ -120,8 +136,8 @@ IGNORED_PREFIXES = (
     "AWS::EC2::RouteTable",
     "AWS::EC2::Route",
     "AWS::EC2::InternetGateway",
-    "AWS::EC2::NatGateway",
     "AWS::EC2::EIP",
+    "AWS::EC2::VPCEndpoint",
     "AWS::EC2::LaunchTemplate",
     "AWS::ECS::TaskDefinition",
     "AWS::Lambda::Version",
@@ -137,6 +153,15 @@ IGNORED_PREFIXES = (
     "AWS::S3::BucketPolicy",
     "AWS::ApplicationAutoScaling::ScalingPolicy",
     "AWS::AutoScaling::LaunchConfiguration",
+    "AWS::Route53::HostedZone",
+    "AWS::Route53::RecordSet",
+    "AWS::ECR::",
+    "AWS::ApiGateway::Account",
+    "AWS::ApiGateway::DomainName",
+    "AWS::ApiGateway::BasePathMapping",
+    "AWS::ApiGatewayV2::VpcLink",
+    "AWS::EKS::AccessEntry",
+    "AWS::EKS::PodIdentityAssociation",
 )
 
 TF_HELPERS = {
@@ -154,6 +179,8 @@ TF_HELPERS = {
     "aws_lb_listener_rule",
     "aws_cloudwatch_metric_alarm",
     "aws_cloudwatch_composite_alarm",
+    "aws_wafv2_web_acl_association",
+    "aws_eks_addon",
 }
 
 TF_IGNORED_PREFIXES = (
@@ -163,9 +190,12 @@ TF_IGNORED_PREFIXES = (
     "aws_vpc",
     "aws_subnet",
     "aws_security_group",
-    "aws_route",
+    "aws_route_table",
+    "aws_route53_zone",
+    "aws_route53_record",
+    "aws_route53_resolver_",
     "aws_internet_gateway",
-    "aws_nat_gateway",
+    "aws_egress_only_internet_gateway",
     "aws_eip",
     "aws_launch_template",
     "aws_ecs_task_definition",
@@ -186,7 +216,19 @@ TF_IGNORED_PREFIXES = (
     "aws_cloudwatch_dashboard",
     "aws_sqs_queue_redrive_policy",
     "aws_default_",
+    "aws_acm_certificate_validation",
+    "aws_api_gateway_account",
+    "aws_api_gateway_base_path_mapping",
+    "aws_api_gateway_domain_name",
+    "aws_api_gateway_method_settings",
+    "aws_apigatewayv2_vpc_link",
+    "aws_ecr_",
+    "aws_eks_access_",
+    "aws_eks_pod_identity_association",
 )
+# Exact types with no monitoring of their own. Kept apart from the prefixes above because a
+# prefix such as "aws_route" would also swallow aws_route53_health_check.
+TF_IGNORED_TYPES = {"aws_route", "aws_main_route_table_association"}
 
 ENV_TAG_KEYS = {"environment", "env", "stage"}
 
@@ -208,9 +250,19 @@ def is_unresolved(value: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
+# Kinds that have no name attribute: a Name tag or a domain name labels them instead, and a
+# missing one is not an unresolved name.
+NAMELESS_KINDS = {"nat_gateway", "route53_health_check"}
+
+
 def _resource(kind: str, logical_id: str, source_type: str, name: Any, props: dict, tags: dict) -> dict:
     flags = []
-    if name is None or is_unresolved(name):
+    label = None
+    if kind in NAMELESS_KINDS:
+        tagged = tags.get("Name")
+        label = tagged if tagged and not is_unresolved(tagged) else props.get("fqdn")
+        label = label if isinstance(label, str) and not is_unresolved(label) else None
+    elif name is None or is_unresolved(name):
         flags.append("name_unresolved")
     for k, v in props.items():
         if is_unresolved(v):
@@ -219,7 +271,7 @@ def _resource(kind: str, logical_id: str, source_type: str, name: Any, props: di
         "kind": kind,
         "id": logical_id,
         "name": None if (name is None or is_unresolved(name)) else str(name),
-        "label": str(name) if (name and not is_unresolved(name)) else logical_id,
+        "label": label or (str(name) if (name and not is_unresolved(name)) else logical_id),
         "source_type": source_type,
         "props": props,
         "tags": tags,
@@ -238,6 +290,8 @@ def _empty_inventory(fmt: str, paths: list[str]) -> dict:
         "existing_alarms": [],
         "observability": obs.empty(),
         "unsupported": [],
+        "read": {"total": 0, "wiring": 0, "no_metrics": 0, "observability": 0},
+        "conventions_raw": conv.new_raw(),
         "warnings": [],
     }
 
@@ -383,6 +437,10 @@ CFN_NAME_PROP = {
     "sns_topic": "TopicName",
     "state_machine": "StateMachineName",
     "eks_cluster": "Name",
+    "eks_node_group": "NodegroupName",
+    "rds_global_cluster": "GlobalClusterIdentifier",
+    "waf_web_acl": "Name",
+    "acm_certificate": "DomainName",
 }
 
 
@@ -426,7 +484,9 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
         rtype = res.get("Type", "")
         props = res.get("Properties") or {}
         _cfn_observability(lid, rtype, props, r, inv)
+        inv["read"]["total"] += 1
         if rtype in obs.CFN_OBS_TYPES or rtype.startswith(tuple(obs.CFN_TOOL_PREFIXES)):
+            inv["read"]["observability"] += 1
             continue
         if rtype in CFN_KINDS:
             kind = CFN_KINDS[rtype]
@@ -435,14 +495,21 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
             if kind == "load_balancer" and nprops.get("lb_type") != "application":
                 kind = "network_load_balancer" if nprops.get("lb_type") == "network" else kind
             item = _resource(kind, lid, rtype, name, nprops, _cfn_tags(props, r))
+            inv["conventions_raw"]["names"].append(
+                {"name": name if isinstance(name, str) else None, "lead": conv.cfn_lead(props.get(CFN_NAME_PROP.get(kind, "Name")))}
+            )
+            if isinstance(props.get("Tags"), list):
+                inv["conventions_raw"]["tags"].append(
+                    {"raw": True, "tags": {str(t["Key"]): t.get("Value") for t in props["Tags"] if isinstance(t, dict) and "Key" in t}}
+                )
             if kind == "lambda_function" and rtype == "AWS::Serverless::Function":
                 _sam_events(lid, props, inv, r)
             inv["resources"].append(item)
             by_id[lid] = item
         elif rtype in CFN_HELPERS:
-            continue
+            inv["read"]["wiring"] += 1
         elif rtype.startswith(IGNORED_PREFIXES):
-            continue
+            inv["read"]["no_metrics"] += 1
         else:
             inv["unsupported"].append({"id": lid, "source_type": rtype})
 
@@ -545,6 +612,27 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
             cl = _first(_refs_in(props.get("DBClusterIdentifier")))
             if cl:
                 _rel(inv, lid, "member_of", cl)
+        elif rtype == "AWS::RDS::DBCluster":
+            gc = _first(_refs_in(props.get("GlobalClusterIdentifier")))
+            if gc:
+                _rel(inv, lid, "member_of", gc)
+        elif rtype == "AWS::EKS::Nodegroup":
+            cl = _first(_refs_in(props.get("ClusterName")))
+            if cl:
+                _rel(inv, lid, "member_of", cl)
+        elif rtype == "AWS::WAFv2::WebACLAssociation":
+            acl, target = _first(_refs_in(props.get("WebACLArn"))), _first(_refs_in(props.get("ResourceArn")))
+            if acl and target:
+                _rel(inv, acl, "protects", target)
+        elif rtype == "AWS::EKS::Addon":
+            name = r.resolve(props.get("ClusterName"))
+            inv.setdefault("_eks_addons", []).append(
+                {
+                    "cluster": _first(_refs_in(props.get("ClusterName"))),
+                    "cluster_name": None if is_unresolved(name) else name,
+                    "addon": r.resolve(props.get("AddonName")),
+                }
+            )
         elif rtype == "AWS::Lambda::EventInvokeConfig":
             fn = _first(_refs_in(props.get("FunctionName")))
             if fn:
@@ -641,7 +729,22 @@ def _cfn_props(kind: str, props: dict, r: _CfnResolver, resources: dict) -> dict
             "replica": bool(props.get("SourceDBInstanceIdentifier")),
         }
     if kind == "rds_cluster":
-        return {"engine": g("Engine"), "multi_az": True}
+        return {"engine": g("Engine"), "multi_az": True, "global_member": bool(props.get("GlobalClusterIdentifier"))}
+    if kind == "rds_global_cluster":
+        return {"engine": g("Engine")}
+    if kind == "nat_gateway":
+        return {"connectivity": g("ConnectivityType", "public")}
+    if kind == "waf_web_acl":
+        return {"scope": g("Scope", "REGIONAL"), "metric_name": g_in(props, "VisibilityConfig", "MetricName", r)}
+    if kind == "eks_cluster":
+        return {"container_insights": False}  # set in _finish from the add-ons
+    if kind == "eks_node_group":
+        return {"min": _num(g_in(props, "ScalingConfig", "MinSize", r)), "max": _num(g_in(props, "ScalingConfig", "MaxSize", r))}
+    if kind == "route53_health_check":
+        return {
+            "check_type": g_in(props, "HealthCheckConfig", "Type", r),
+            "fqdn": g_in(props, "HealthCheckConfig", "FullyQualifiedDomainName", r),
+        }
     if kind == "load_balancer":
         return {"lb_type": g("Type", "application"), "scheme": g("Scheme", "internet-facing")}
     if kind == "target_group":
@@ -690,7 +793,13 @@ def _cfn_observability(lid: str, rtype: str, props: dict, r: _CfnResolver, inv: 
         sig, label = obs.CFN_NATIVE[rtype]
         if sig == "dashboard":
             name = r.resolve(props.get("DashboardName"))
-            o["dashboards"].append({"id": lid, "name": None if is_unresolved(name) else name})
+            o["dashboards"].append(
+                {
+                    "id": lid,
+                    "name": None if is_unresolved(name) else name,
+                    "widgets": obs.dashboard_widgets(r.resolve(props.get("DashboardBody"))),
+                }
+            )
         obs.signal(inv, sig, label, "", rtype)
     for prefix, tool in obs.CFN_TOOL_PREFIXES.items():
         if rtype.startswith(prefix):
@@ -743,6 +852,10 @@ TF_NAME_ATTR = {
     "sns_topic": "name",
     "state_machine": "name",
     "eks_cluster": "name",
+    "eks_node_group": "node_group_name",
+    "rds_global_cluster": "global_cluster_identifier",
+    "waf_web_acl": "name",
+    "acm_certificate": "domain_name",
 }
 
 
@@ -861,20 +974,129 @@ def _tf_state_as_plan(state: dict, inv: dict, path: Path) -> dict:
     return {"planned_values": state["values"], "_state_config": config}
 
 
-def read_terraform_plan(paths: list[Path], fmt: str = "terraform") -> dict:
+def _read_tf_file(path: Path, inv: dict) -> None:
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    if _is_state(plan):
+        plan = _tf_state_as_plan(plan, inv, path)
+    elif "planned_values" not in plan:
+        raise ValueError(
+            f"{path}: neither a plan JSON nor a state JSON. Run `terraform show -json > state.json` (reads the current "
+            "state, no plan needed) or `terraform plan -out plan.out && terraform show -json plan.out > plan.json` "
+            "(or the same with `tofu`; with Terragrunt run the same commands through `terragrunt` inside each unit). "
+            "HCL is never parsed directly."
+        )
+    _read_tf_plan(plan, inv)
+
+
+_GENERIC_STEMS = {"plan", "state", "tfplan", "tfstate", "terraform", "terraform.tfstate", "show", "out", "plan.out"}
+_TERRAGRUNT_FILES = ("terragrunt.hcl", "root.hcl", "terragrunt.stack.hcl")
+
+
+def looks_like_terragrunt(path: Path) -> bool:
+    """True when the JSON sits in a Terragrunt unit. Only file existence is checked; the HCL is never read."""
+    p = path.resolve()
+    if ".terragrunt-cache" in p.parts:
+        return True
+    return any((d / f).exists() for d in list(p.parents)[:6] for f in _TERRAGRUNT_FILES)
+
+
+def _unit_names(paths: list[Path], explicit: dict[Path, str]) -> list[str]:
+    import os
+
+    resolved = [p.resolve() for p in paths]
+    common = Path(os.path.commonpath([str(p.parent) for p in resolved])) if resolved else Path(".")
+    names = []
+    for p, rp in zip(paths, resolved, strict=True):
+        if p in explicit:
+            names.append(explicit[p])
+            continue
+        rel = rp.parent.relative_to(common).parts
+        names.append("/".join(rel) if rel else p.stem)
+    seen: dict[str, int] = {}
+    out = []
+    for n in names:
+        seen[n] = seen.get(n, 0) + 1
+        out.append(n if seen[n] == 1 else f"{n}-{seen[n]}")
+    return out
+
+
+def _qualify(sub: dict, unit: str) -> None:
+    """Prefix every id of one Terragrunt unit, so `aws_lb.main` in two units stay two resources."""
+
+    def q(i: Any) -> Any:
+        return f"{unit}:{i}" if isinstance(i, str) and i else i
+
+    for r in sub["resources"]:
+        r["id"] = q(r["id"])
+        r["unit"] = unit
+        for key in ("polls", "target_groups"):
+            if key in r["props"]:
+                r["props"][key] = [q(x) for x in r["props"][key]]
+    for rel in sub["relations"]:
+        rel["from"], rel["to"] = q(rel["from"]), q(rel["to"])
+    for route in sub["routes"]:
+        route["api"], route["target"] = q(route["api"]), q(route.get("target"))
+    for a in sub["existing_alarms"]:
+        a["id"] = q(a["id"])
+        a["targets"] = [q(t) for t in a.get("targets") or []]
+    o = sub["observability"]
+    for d in o["dashboards"]:
+        d["id"] = q(d["id"])
+    for lg in o["log_groups"]:
+        lg["id"] = q(lg["id"])
+    for sg in o["signals"]:
+        if sg.get("where"):
+            sg["where"] = q(sg["where"])
+    for u in sub["unsupported"]:
+        u["id"] = q(u["id"])
+
+
+def _merge_units(inv: dict, sub: dict) -> None:
+    for key in ("resources", "relations", "routes", "existing_alarms", "unsupported", "warnings"):
+        inv[key].extend(sub[key])
+    for key in ("dashboards", "log_groups", "signals"):
+        inv["observability"][key].extend(sub["observability"][key])
+    for k, v in sub["read"].items():
+        inv["read"][k] += v
+    for region in sub["regions"]:
+        if region not in inv["regions"]:
+            inv["regions"].append(region)
+    conv.merge_raw(inv["conventions_raw"], sub["conventions_raw"])
+
+
+def read_terraform_plan(paths: list[Path], fmt: str = "terraform", units: dict[Path, str] | None = None, layout: str | None = None) -> dict:
     inv = _empty_inventory(fmt, [str(p) for p in paths])
-    for path in paths:
-        plan = json.loads(path.read_text(encoding="utf-8"))
-        if _is_state(plan):
-            plan = _tf_state_as_plan(plan, inv, path)
-        elif "planned_values" not in plan:
-            raise ValueError(
-                f"{path}: neither a plan JSON nor a state JSON. Run `terraform show -json > state.json` (reads the current "
-                "state, no plan needed) or `terraform plan -out plan.out && terraform show -json plan.out > plan.json` "
-                "(or the same with `tofu`). HCL is never parsed directly."
-            )
-        _read_tf_plan(plan, inv)
-    return _finish(inv)
+    terragrunt = layout == "terragrunt" or (layout is None and any(looks_like_terragrunt(p) for p in paths))
+    if terragrunt:
+        inv["source"]["layout"] = "terragrunt"
+    if len(paths) == 1:
+        _read_tf_file(paths[0], inv)
+        return _finish(inv)
+    # Several plans or states are several root modules (Terragrunt units, workspaces, regions): read each on
+    # its own, because their addresses overlap, then merge under a unit name.
+    names = _unit_names(paths, units or {})
+    inv["source"]["units"] = names
+    inv["source"].setdefault("layout", "terraform-units")
+    for path, unit in zip(paths, names, strict=True):
+        sub = _empty_inventory(fmt, [str(path)])
+        _read_tf_file(path, sub)
+        _finish(sub)
+        _qualify(sub, unit)
+        _merge_units(inv, sub)
+    envs = set()
+    for item in inv["resources"]:
+        if item.get("env"):
+            envs.add(item["env"])
+    inv["environments"] = sorted(envs)
+    inv["resources"].sort(key=lambda r: (r["kind"], r["label"], r["id"]))
+    inv["routes"].sort(key=lambda r: (r["api"], r["path"], r["method"]))
+    inv["unresolved"] = sorted({f"{r['label']}: {f}" for r in inv["resources"] for f in r["flags"] if f.endswith("_unresolved")})
+    if inv["regions"] and len(inv["regions"]) > 1:
+        inv["warnings"].append(
+            f"{len(names)} units cover {len(inv['regions'])} regions ({', '.join(inv['regions'])}); relations between units "
+            "(Terragrunt `dependency` outputs) are not in a plan, so they are not linked"
+        )
+    return inv
 
 
 def _read_tf_plan(plan: dict, inv: dict) -> None:
@@ -887,13 +1109,40 @@ def _read_tf_plan(plan: dict, inv: dict) -> None:
     deleted = {rc["address"] for rc in plan.get("resource_changes") or [] if (rc.get("change") or {}).get("actions") == ["delete"]}
 
     providers = ((plan.get("configuration") or {}).get("provider_config")) or {}
+    variables = plan.get("variables") or {}
+    raw = inv["conventions_raw"]
+    raw["variables"] = sorted(
+        set(raw["variables"]) | set((((plan.get("configuration") or {}).get("root_module") or {}).get("variables")) or {})
+    )
+    for vname, v in variables.items():
+        if isinstance((v or {}).get("value"), str):
+            raw["var_values"][vname] = v["value"]
     for _pname, p in providers.items():
+        if p.get("name") == "aws" and (p.get("expressions") or {}).get("default_tags"):
+            raw["default_tags"] = True
         if p.get("name") == "aws":
-            region = (((p.get("expressions") or {}).get("region")) or {}).get("constant_value")
-            if region and region not in inv["regions"]:
+            expr = ((p.get("expressions") or {}).get("region")) or {}
+            region = expr.get("constant_value")
+            for ref in expr.get("references") or []:
+                if region is None and ref.startswith("var."):
+                    region = (variables.get(ref[4:]) or {}).get("value")
+            if isinstance(region, str) and region not in inv["regions"]:
                 inv["regions"].append(region)
 
     planned = [r for r in _tf_planned((plan.get("planned_values") or {}).get("root_module") or {}) if r.get("mode", "managed") == "managed"]
+    if not inv["regions"]:
+        # A region set from a local or a config file has no constant in the configuration. The values still
+        # carry it: AWS provider v6 puts `region` on every resource, and known ARNs name it.
+        seen: dict[str, int] = {}
+        for res in planned:
+            v = res.get("values") or {}
+            found = v.get("region") if isinstance(v.get("region"), str) else None
+            if not found and isinstance(v.get("arn"), str):
+                m = _ARN_REGION.match(v["arn"])
+                found = m.group(1) if m else None
+            if found:
+                seen[found] = seen.get(found, 0) + 1
+        inv["regions"].extend(sorted(seen, key=lambda k: (-seen[k], k)))
     for res in planned:
         addr = res["address"]
         if addr in deleted:
@@ -913,7 +1162,9 @@ def _read_tf_plan(plan: dict, inv: dict) -> None:
             return default
 
         _tf_observability(addr, rtype, values, inv)
+        inv["read"]["total"] += 1
         if rtype in obs.TF_OBS_TYPES or rtype.startswith(tuple(obs.TF_TOOL_PREFIXES)):
+            inv["read"]["observability"] += 1
             continue
         if rtype in TF_KINDS:
             kind = TF_KINDS[rtype]
@@ -925,11 +1176,18 @@ def _read_tf_plan(plan: dict, inv: dict) -> None:
             if not tags:
                 tags = {str(k): str(v) for k, v in (values.get("tags_all") or {}).items()}
             inv["resources"].append(_resource(kind, addr, rtype, name, nprops, tags))
+            if isinstance(name, str):
+                raw["names"].append({"name": name, "refs": conv.refs_of(exprs.get(TF_NAME_ATTR.get(kind, "name")))})
+            if "tags" in values or "tags_all" in values:
+                raw["tags"].append(
+                    {"refs": conv.refs_of(exprs.get("tags")), "tags": {str(k): str(v) for k, v in (values.get("tags") or {}).items()}}
+                )
             _tf_relations(rtype, addr, exprs, prefix, inv, values, val)
         elif rtype in TF_HELPERS:
+            inv["read"]["wiring"] += 1
             _tf_relations(rtype, addr, exprs, prefix, inv, values, val)
-        elif rtype.startswith(TF_IGNORED_PREFIXES) or not rtype.startswith("aws_"):
-            continue
+        elif rtype in TF_IGNORED_TYPES or rtype.startswith(TF_IGNORED_PREFIXES) or not rtype.startswith("aws_"):
+            inv["read"]["no_metrics"] += 1
         else:
             inv["unsupported"].append({"id": addr, "source_type": rtype})
 
@@ -999,7 +1257,8 @@ def _tf_relations(rtype: str, addr: str, exprs: dict, prefix: str, inv: dict, va
         if fn and values.get("http_method"):
             inv.setdefault("_tf_rest_integrations", {})[(res_ref or "/", values["http_method"].upper())] = fn
     elif rtype == "aws_api_gateway_resource":
-        inv.setdefault("_tf_rest_paths", {})[addr] = (values.get("path_part"), one("parent_id"))
+        paths = inv.setdefault("_tf_rest_paths", {})
+        paths[addr] = paths[_strip_index(addr)] = (values.get("path_part"), one("parent_id"))
     elif rtype in ("aws_api_gateway_stage", "aws_apigatewayv2_stage"):
         api = one("rest_api_id") or one("api_id")
         if api:
@@ -1026,10 +1285,26 @@ def _tf_relations(rtype: str, addr: str, exprs: dict, prefix: str, inv: dict, va
     elif rtype == "aws_appautoscaling_target":
         for tgt in sorted(_tf_refs(exprs.get("resource_id"), prefix)):
             _rel(inv, addr, "scales", tgt)
-    elif rtype == "aws_db_instance":
+    elif rtype in ("aws_db_instance", "aws_rds_cluster_instance"):
         cl = one("cluster_identifier")
         if cl:
             _rel(inv, addr, "member_of", cl)
+    elif rtype == "aws_rds_cluster":
+        gc = one("global_cluster_identifier")
+        if gc:
+            _rel(inv, addr, "member_of", gc)
+    elif rtype == "aws_eks_node_group":
+        cl = one("cluster_name")
+        if cl:
+            _rel(inv, addr, "member_of", cl)
+    elif rtype == "aws_wafv2_web_acl_association":
+        acl, target = one("web_acl_arn"), one("resource_arn")
+        if acl and target:
+            _rel(inv, acl, "protects", target)
+    elif rtype == "aws_eks_addon":
+        inv.setdefault("_eks_addons", []).append(
+            {"cluster": one("cluster_name"), "cluster_name": values.get("cluster_name"), "addon": values.get("addon_name")}
+        )
     elif rtype == "aws_lambda_function_event_invoke_config":
         fn = one("function_name")
         if fn:
@@ -1063,7 +1338,9 @@ def _tf_observability(addr: str, rtype: str, values: dict, inv: dict) -> None:
     if rtype in obs.TF_NATIVE:
         sig, label = obs.TF_NATIVE[rtype]
         if sig == "dashboard":
-            o["dashboards"].append({"id": addr, "name": values.get("dashboard_name")})
+            o["dashboards"].append(
+                {"id": addr, "name": values.get("dashboard_name"), "widgets": obs.dashboard_widgets(values.get("dashboard_body"))}
+            )
         obs.signal(inv, sig, label, "", rtype)
     for prefix, tool in obs.TF_TOOL_PREFIXES.items():
         if rtype.startswith(prefix):
@@ -1116,7 +1393,23 @@ def _tf_props(kind: str, val, values: dict) -> dict:
             "replica": bool(values.get("replicate_source_db")),
         }
     if kind == "rds_cluster":
-        return {"engine": val("engine"), "multi_az": True}
+        return {"engine": val("engine"), "multi_az": True, "global_member": bool(values.get("global_cluster_identifier"))}
+    if kind == "rds_global_cluster":
+        return {"engine": val("engine")}
+    if kind == "nat_gateway":
+        # The ID exists only after apply: a plan leaves it out (the dimension becomes a parameter), a state has it.
+        return {**_known({"nat_id": val("id")}), "connectivity": val("connectivity_type", "public")}
+    if kind == "waf_web_acl":
+        return {"scope": val("scope", "REGIONAL"), "metric_name": _tf_block(values, "visibility_config").get("metric_name")}
+    if kind == "acm_certificate":
+        return _known({"arn": val("arn")})
+    if kind == "eks_cluster":
+        return {"container_insights": False}  # set in _finish from the add-ons
+    if kind == "eks_node_group":
+        sc = _tf_block(values, "scaling_config")
+        return {"min": _num(sc.get("min_size")), "max": _num(sc.get("max_size"))}
+    if kind == "route53_health_check":
+        return {"check_type": val("type"), "fqdn": val("fqdn")}
     if kind == "load_balancer":
         return {"lb_type": val("load_balancer_type", "application"), "scheme": "internal" if val("internal", False) else "internet-facing"}
     if kind == "target_group":
@@ -1145,6 +1438,11 @@ def _tf_props(kind: str, val, values: dict) -> dict:
 # ---------------------------------------------------------------------------
 # Shared finishing: resolve ids, routes, derived props
 # ---------------------------------------------------------------------------
+
+
+def _known(d: dict) -> dict:
+    """Only the entries whose value is known now (not None, not unresolved)."""
+    return {k: v for k, v in d.items() if v is not None and not is_unresolved(v)}
 
 
 def _first(items) -> str | None:
@@ -1194,6 +1492,10 @@ def _finish(inv: dict) -> dict:
         if route.pop("via_integration", False) and route.get("target"):
             route["target"] = integrations.get(route["target"], route["target"])
     inv["relations"] = [r for r in inv["relations"] if r["rel"] != "integrates"]
+    unique_routes: dict[tuple, dict] = {}
+    for route in inv["routes"]:  # count/for_each and several methods on one path give the same route twice
+        unique_routes.setdefault((route["api"], route["method"], route["path"], route.get("target")), route)
+    inv["routes"] = list(unique_routes.values())
 
     # Drop relations whose ends are not known resources (except async triggers from
     # implicit SAM sources, which still prove a Lambda is invoked asynchronously).
@@ -1215,6 +1517,23 @@ def _finish(inv: dict) -> dict:
             st = ids[rel["from"]]
             st["label"] = f"{ids[rel['to']]['label']}-scaling"
             st["flags"] = [f for f in st["flags"] if f != "name_unresolved"]
+
+    # EKS: Container Insights comes from the amazon-cloudwatch-observability add-on.
+    addons = inv.pop("_eks_addons", [])
+    for item in inv["resources"]:
+        if item["kind"] != "eks_cluster":
+            continue
+        on = any(
+            a.get("addon") == "amazon-cloudwatch-observability"
+            and (
+                (a.get("cluster") and _strip_index(a["cluster"]) == _strip_index(item["id"]))
+                or (a.get("cluster_name") and a["cluster_name"] == item["name"])
+            )
+            for a in addons
+        )
+        item["props"]["container_insights"] = on
+        if on:
+            obs.signal(inv, "container_insights", "EKS Container Insights", item["id"], "EKS add-on amazon-cloudwatch-observability")
 
     # Stages: attach stage names to their APIs.
     for rel in inv["relations"]:
@@ -1294,8 +1613,17 @@ def detect_format(path: Path) -> str:
     raise ValueError(f"{path}: unknown IaC format")
 
 
-def build_inventory(paths: list[str | Path], parameters: dict | None = None, fmt: str | None = None) -> dict:
-    ps = [Path(p) for p in paths]
+def build_inventory(paths: list[str | Path], parameters: dict | None = None, fmt: str | None = None, layout: str | None = None) -> dict:
+    ps: list[Path] = []
+    units: dict[Path, str] = {}
+    for raw in paths:
+        text = str(raw)
+        name, sep, rest = text.partition("=")
+        if sep and name and "/" not in name and not Path(text).exists():  # UNIT=path names a Terragrunt unit
+            ps.append(Path(rest))
+            units[Path(rest)] = name
+        else:
+            ps.append(Path(raw))
     fmts = {detect_format(p) for p in ps}
     if len(fmts) > 1:
         raise ValueError(f"mixed formats in one run: {sorted(fmts)}; run once per stack")
@@ -1304,7 +1632,7 @@ def build_inventory(paths: list[str | Path], parameters: dict | None = None, fmt
         detected = "opentofu"
     fmt = detected
     if fmt in ("terraform", "opentofu"):
-        return read_terraform_plan(ps, fmt)
+        return read_terraform_plan(ps, fmt, units, layout)
     files: list[Path] = []
     for p in ps:
         files.extend(sorted(p.glob("*.template.json")) if p.is_dir() else [p])

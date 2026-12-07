@@ -16,28 +16,6 @@ Every metric the dashboards show and every alert the design creates, in plain la
 
 Source: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-metrics-and-dimensions.html
 
-### prod-orders (dynamodb table, `AWS/DynamoDB`)
-
-| Metric | Statistic | Signal | What it tells you | Alerted |
-|---|---|---|---|---|
-| `ConsumedReadCapacityUnits` | Sum | traffic | Read capacity used. Read traffic, and cost on on-demand tables. | no (dashboard only) |
-| `ConsumedWriteCapacityUnits` | Sum | traffic | Write capacity used. Write traffic, and cost on on-demand tables. | no (dashboard only) |
-| `ReadThrottleEvents` | Sum | saturation | Read requests throttled because they exceeded capacity. | ticket: 10 |
-| `WriteThrottleEvents` | Sum | saturation | Write requests throttled because they exceeded capacity. | ticket: 10 |
-| `SystemErrors` | Sum | errors | Requests that failed with an HTTP 500 from DynamoDB itself, per operation. | no (dashboard only) |
-| `SuccessfulRequestLatency` | Average | latency | Service-side latency of successful requests, in milliseconds, per operation. | no (dashboard only) |
-
-Source: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/metrics-dimensions.html
-
-### prod-nightly-report (event rule, `AWS/Events`)
-
-| Metric | Statistic | Signal | What it tells you | Alerted |
-|---|---|---|---|---|
-| `Invocations` | Sum | traffic | Times the rule invoked its targets. For a schedule, missing data means a missed run. | ticket: 1 |
-| `FailedInvocations` | Sum | errors | Invocations that failed permanently (after retries) to reach a target. | no (dashboard only) |
-
-Source: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
-
 ### prod-create-order (lambda function, `AWS/Lambda`)
 
 | Metric | Statistic | Signal | What it tells you | Alerted |
@@ -78,7 +56,7 @@ Source: https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.ht
 
 | Metric | Statistic | Signal | What it tells you | Alerted |
 |---|---|---|---|---|
-| `Invocations` | Sum | traffic | Times the function code ran, successful or not. Traffic into the function. | ticket: 1 |
+| `Invocations` | Sum | traffic | Times the function code ran, successful or not. Traffic into the function. | no (dashboard only) |
 | `Errors` | Sum | errors | Invocations that ended in a function error (unhandled exception, timeout, out of memory). | ticket: 1.5 |
 | `Throttles` | Sum | saturation | Invocation requests rejected because the function hit its concurrency limit. | ticket: 1 |
 | `Duration` | p99 | latency | Time the function code ran per invocation, in milliseconds; compare with the configured timeout. | ticket: 240000 |
@@ -86,6 +64,28 @@ Source: https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.ht
 | `AsyncEventsDropped` | Sum | errors | Asynchronous events dropped without running (expired, out of retries, no destination). | ticket: 0 |
 
 Source: https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html
+
+### prod-orders (dynamodb table, `AWS/DynamoDB`)
+
+| Metric | Statistic | Signal | What it tells you | Alerted |
+|---|---|---|---|---|
+| `ConsumedReadCapacityUnits` | Sum | traffic | Read capacity used. Read traffic, and cost on on-demand tables. | no (dashboard only) |
+| `ConsumedWriteCapacityUnits` | Sum | traffic | Write capacity used. Write traffic, and cost on on-demand tables. | no (dashboard only) |
+| `ReadThrottleEvents` | Sum | saturation | Read requests throttled because they exceeded capacity. | ticket: 10 |
+| `WriteThrottleEvents` | Sum | saturation | Write requests throttled because they exceeded capacity. | ticket: 10 |
+| `SystemErrors` | Sum | errors | Requests that failed with an HTTP 500 from DynamoDB itself, per operation. | no (dashboard only) |
+| `SuccessfulRequestLatency` | Average | latency | Service-side latency of successful requests, in milliseconds, per operation. | no (dashboard only) |
+
+Source: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/metrics-dimensions.html
+
+### prod-nightly-report (event rule, `AWS/Events`)
+
+| Metric | Statistic | Signal | What it tells you | Alerted |
+|---|---|---|---|---|
+| `Invocations` | Sum | traffic | Times the rule invoked its targets. For a schedule, missing data means a missed run. | ticket: 1 |
+| `FailedInvocations` | Sum | errors | Invocations that failed permanently (after retries) to reach a target. | no (dashboard only) |
+
+Source: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
 
 ### prod-alerts (sns topic, `AWS/SNS`)
 
@@ -173,7 +173,7 @@ Source: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGui
 - **First action:** Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the source.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
 
-### prod-nightly-report: asynchronous events dropped
+### Lambda function prod-nightly-report: asynchronous events dropped
 
 - **Severity:** ticket  
 - **Metric:** `AWS/Lambda` `AsyncEventsDropped` (Sum), Asynchronous events dropped without running (expired, out of retries, no destination).  
@@ -182,7 +182,7 @@ Source: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGui
 - **First action:** Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if you can.  
 - **Source:** https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html
 
-### prod-nightly-report: duration close to the timeout
+### Lambda function prod-nightly-report: duration close to the timeout
 
 - **Severity:** ticket  
 - **Metric:** `AWS/Lambda` `Duration` (p90), Time the function code ran per invocation, in milliseconds; compare with the configured timeout.  
@@ -191,7 +191,7 @@ Source: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGui
 - **First action:** Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the slow call.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
 
-### prod-nightly-report: error rate above threshold
+### Lambda function prod-nightly-report: error rate above threshold
 
 - **Severity:** ticket  
 - **Metric:** `AWS/Lambda` `Errors` (Sum), Invocations that ended in a function error (unhandled exception, timeout, out of memory).  
@@ -200,7 +200,7 @@ Source: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGui
 - **First action:** Open the function's log group for the error pattern; check the last deploy and downstream throttling.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
 
-### prod-nightly-report: scheduled run missed
+### EventBridge rule prod-nightly-report: scheduled run missed
 
 - **Severity:** ticket  
 - **Metric:** `AWS/Events` `Invocations` (Sum), Times the rule invoked its targets. For a schedule, missing data means a missed run.  
@@ -209,7 +209,7 @@ Source: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGui
 - **First action:** Check the rule is enabled and its target permission; run the job by hand if the window matters.  
 - **Source:** https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
 
-### prod-nightly-report: invocations throttled
+### Lambda function prod-nightly-report: invocations throttled
 
 - **Severity:** ticket  
 - **Metric:** `AWS/Lambda` `Throttles` (Sum), Invocation requests rejected because the function hit its concurrency limit.  

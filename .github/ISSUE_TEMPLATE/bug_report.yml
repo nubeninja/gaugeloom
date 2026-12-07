@@ -1,0 +1,66 @@
+name: Bug report
+description: Something is wrong or broken (including a wrong metric name, dimension or statistic).
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please strip account IDs, ARNs, hostnames and secrets from anything you paste.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Reading IaC (inventory)
+        - Interview questions
+        - Alert design or thresholds
+        - Metric map (wrong metric, dimension or statistic)
+        - CloudWatch output
+        - Prometheus / YACE output
+        - Grafana output
+        - Dashboard preview
+        - IaC patch (iac-patch/)
+        - Slash command
+        - Install or update
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: IaC format
+      options: [CloudFormation, CDK, SAM, Terraform, OpenTofu, Terragrunt, Not relevant]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: "The ALB 5xx alarm uses dimension X, but AWS publishes it under Y (link: ...)"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The command or prompt you used, and a minimal IaC snippet or stack shape.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: gaugeloom version
+      description: From `/plugin` (Installed tab), or `python tools/release.py version` in a clone.
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code version and OS
+      placeholder: "2.1.337, macOS 15"
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Error text, `run.py check` output, or the part of observability-design.md that is wrong.
+      render: text

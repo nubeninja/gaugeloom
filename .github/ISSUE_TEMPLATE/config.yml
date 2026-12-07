@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ideas and questions
+    url: https://github.com/nubeninja/gaugeloom/discussions
+    about: Open-ended ideas, "is this possible?", and usage questions.
+  - name: Report a security vulnerability
+    url: https://github.com/nubeninja/gaugeloom/security/advisories/new
+    about: Please report vulnerabilities privately, not as an issue.

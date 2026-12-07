@@ -42,8 +42,10 @@ def build(designer, result: dict) -> list[dict]:
     ids = designer.ids
     out: list[dict] = []
     separate = result["integration"] == "separate_stack"
-    topic_cfn = "!ImportValue <gaugeloom stack>-TicketTopicArn" if separate else "!Ref GaugeloomTicketTopic"
-    topic_tf = "var.gaugeloom_ticket_topic_arn" if separate else "aws_sns_topic.gaugeloom_ticket.arn"
+    nm = result.get("naming") or {}
+    tfw, cfw = nm.get("tf_prefix", "observability"), nm.get("cfn_prefix", "Observability")
+    topic_cfn = "!ImportValue <alerts stack>-TicketTopicArn" if separate else f"!Ref {cfw}TicketTopic"
+    topic_tf = f"var.{tfw}_ticket_topic_arn" if separate else f"aws_sns_topic.{tfw}_ticket.arn"
     existing_topics = [r["label"] for r in inv["resources"] if r["kind"] == "sns_topic" and "alert" in r["label"].lower()]
 
     # 1. Existing alarms that notify nobody.
@@ -59,6 +61,9 @@ def build(designer, result: dict) -> list[dict]:
                 "priority": "recommended",
                 "target": name,
                 "where": a["id"],
+                "attribute": "alarm_actions, ok_actions",
+                "before": "none (no action on any state change)",
+                "after": "the ticket topic",
                 "title": f"Alarm {name} notifies nobody",
                 "why": "It has no alarm actions, so it changes state in the console and nobody hears about it." + hint,
                 "change": {
@@ -97,6 +102,9 @@ def build(designer, result: dict) -> list[dict]:
                 "priority": "optional",
                 "target": name,
                 "where": a["id"],
+                "attribute": "threshold, comparison_operator, statistic",
+                "before": f"{a.get('threshold')} / {a.get('comparison') or 'same'} / {a.get('stat') or 'same'}",
+                "after": f"{m['threshold']} / {alarm['comparison']} / {alarm['stat']}",
                 "title": f"Review alarm {name} on {res['label']} {alarm['metric']}",
                 "why": "; ".join(notes) + ". Keep yours if it reflects a baseline you trust.",
                 "change": {
@@ -122,6 +130,9 @@ def build(designer, result: dict) -> list[dict]:
                 "priority": "recommended",
                 "target": name,
                 "where": lg["id"],
+                "attribute": "retention_in_days",
+                "before": "not set (logs are kept forever)",
+                "after": f"{days} days",
                 "title": f"Log group {name} keeps logs forever",
                 "why": f"No retention is set, so storage grows without limit. {days} days "
                 + ("matches your compliance answer." if days != 30 else "is a common default; raise it if an audit rule needs longer."),
@@ -150,6 +161,9 @@ def build(designer, result: dict) -> list[dict]:
                 "priority": "recommended",
                 "target": f"{api['label']} stage {stage['name'] or stage['label']}",
                 "where": stage["id"],
+                "attribute": prop,
+                "before": "not set",
+                "after": "JSON access log to a log group (the log group is not created here)",
                 "title": f"{api['label']}: no access logs on a journey's entry point",
                 "why": "When the 5xx SLO alert fires, access logs show which requests failed and from where. Needs a log group (with retention).",
                 "change": {
@@ -173,6 +187,9 @@ def build(designer, result: dict) -> list[dict]:
                 "priority": "optional",
                 "target": r["label"],
                 "where": r["id"],
+                "attribute": "setting containerInsights",
+                "before": "off",
+                "after": "enabled (billed as custom metrics)",
                 "title": f"{r['label']}: Container Insights is off",
                 "why": "Task-level CPU, memory and running-task counts need it (the Tier 2 task-count suggestion relies on it). It is billed as custom metrics.",
                 "change": {
@@ -196,6 +213,9 @@ def build(designer, result: dict) -> list[dict]:
                     "priority": "optional",
                     "target": r["label"],
                     "where": r["id"],
+                    "attribute": "tracing_config",
+                    "before": "off",
+                    "after": "Active",
                     "title": f"{r['label']}: no X-Ray tracing",
                     "why": "A trace shows which downstream call made a slow or failed request slow or failed. The role needs xray:PutTraceSegments (AWSXRayDaemonWriteAccess).",
                     "change": {

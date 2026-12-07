@@ -1,5 +1,5 @@
 groups:
-- name: prod-gaugeloom
+- name: prod-alerts
   rules:
   - alert: ProdOrdersApiSloBurnFast
     expr: |-
@@ -11,7 +11,7 @@ groups:
       severity: page
       resource: prod-orders-api
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'Place and track orders: error budget burning 14.4x too fast'
       description: Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error
@@ -27,7 +27,7 @@ groups:
       severity: page
       resource: prod-orders-api
       signal: latency
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'Place and track orders: p99 latency above 800 ms'
       description: Users of 'Place and track orders' wait longer than the target you set.
@@ -41,7 +41,7 @@ groups:
       severity: page
       resource: prod-orders-queue
       signal: latency
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-orders-queue: oldest message too old'
       description: Messages are waiting longer than users or downstream jobs can tolerate.
@@ -54,7 +54,7 @@ groups:
       severity: ticket
       resource: prod-fulfil-order
       signal: latency
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-fulfil-order: duration close to the timeout'
       description: Invocations that reach the timeout fail; this fires while they still succeed.
@@ -69,7 +69,7 @@ groups:
       severity: ticket
       resource: prod-fulfil-order
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-fulfil-order: error rate above threshold'
       description: Failed invocations of a worker or job are failed work; nobody else will notice.
@@ -82,7 +82,7 @@ groups:
       severity: ticket
       resource: prod-fulfil-order
       signal: saturation
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-fulfil-order: invocations throttled'
       description: 'Throttled invocations are rejected work: callers retry or drop it.'
@@ -96,9 +96,9 @@ groups:
       severity: ticket
       resource: prod-nightly-report
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
-      summary: 'prod-nightly-report: asynchronous events dropped'
+      summary: 'Lambda function prod-nightly-report: asynchronous events dropped'
       description: Dropped asynchronous events are lost work with no error returned to anyone.
       action: Find the drop reason (event age, retries exhausted, zero concurrency) and replay from the source if
         you can.
@@ -110,9 +110,9 @@ groups:
       severity: ticket
       resource: prod-nightly-report
       signal: latency
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
-      summary: 'prod-nightly-report: duration close to the timeout'
+      summary: 'Lambda function prod-nightly-report: duration close to the timeout'
       description: Invocations that reach the timeout fail; this fires while they still succeed.
       action: Check downstream latency (database, HTTP calls); raise the timeout or memory only after finding the
         slow call.
@@ -125,9 +125,9 @@ groups:
       severity: ticket
       resource: prod-nightly-report
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
-      summary: 'prod-nightly-report: error rate above threshold'
+      summary: 'Lambda function prod-nightly-report: error rate above threshold'
       description: Failed invocations of a worker or job are failed work; nobody else will notice.
       action: Open the function's log group for the error pattern; check the last deploy and downstream throttling.
       threshold: 3x your stated baseline error rate 0.5%
@@ -138,9 +138,9 @@ groups:
       severity: ticket
       resource: prod-nightly-report
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
-      summary: 'prod-nightly-report: scheduled run missed'
+      summary: 'EventBridge rule prod-nightly-report: scheduled run missed'
       description: 'Batch work needs an absence alert: a job that never starts raises no error.'
       action: Check the rule is enabled and its target permission; run the job by hand if the window matters.
       threshold: no invocation in one schedule interval
@@ -151,9 +151,9 @@ groups:
       severity: ticket
       resource: prod-nightly-report
       signal: saturation
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
-      summary: 'prod-nightly-report: invocations throttled'
+      summary: 'Lambda function prod-nightly-report: invocations throttled'
       description: 'Throttled invocations are rejected work: callers retry or drop it.'
       action: Compare ConcurrentExecutions with reserved and account concurrency; raise the limit or smooth the
         source.
@@ -165,7 +165,7 @@ groups:
       severity: ticket
       resource: prod-orders
       signal: saturation
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-orders: read throttling'
       description: Sustained throttling turns into latency and errors once SDK retries run out.
@@ -178,7 +178,7 @@ groups:
       severity: ticket
       resource: prod-orders
       signal: saturation
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-orders: write throttling'
       description: Throttled writes are lost or delayed writes once retries run out.
@@ -194,7 +194,7 @@ groups:
       severity: ticket
       resource: prod-orders-api
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'Place and track orders: error budget burning 6.0x too fast'
       description: Users of 'Place and track orders' are getting errors fast enough to exhaust the monthly error
@@ -210,7 +210,7 @@ groups:
       severity: ticket
       resource: prod-orders-dlq
       signal: errors
-      source: gaugeloom
+      made_using: gaugeloom
     annotations:
       summary: 'prod-orders-dlq: messages in the dead-letter queue'
       description: Each message here is work that failed every retry.

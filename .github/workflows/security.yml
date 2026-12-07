@@ -20,8 +20,11 @@ jobs:
   codeql:
     name: codeql (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # Code scanning results need a public repo (or GitHub Code Security on a private one).
+    if: ${{ !github.event.repository.private }}
     permissions:
       contents: read
+      actions: read # required by codeql-action to read the workflow run
       security-events: write # upload SARIF to code scanning
     timeout-minutes: 20
     strategy:
@@ -49,7 +52,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: write # upload SARIF to code scanning
     timeout-minutes: 10
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -61,6 +63,9 @@ jobs:
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           persona: pedantic
+          # Print findings and fail on them instead of uploading SARIF: code scanning
+          # needs a public repo or GitHub Code Security, and this works on both.
+          advanced-security: false
 
   actionlint:
     name: actionlint
@@ -81,11 +86,12 @@ jobs:
           ACTIONLINT_VERSION: v1.7.12
         run: go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
       - name: Lint workflows
-        run: "$(go env GOPATH)/bin/actionlint -color"
+        run: '"$(go env GOPATH)/bin/actionlint" -color'
 
   dependency-review:
     name: dependency review
-    if: github.event_name == 'pull_request'
+    # Needs the dependency graph, which GitHub offers on public repos (or with Code Security).
+    if: github.event_name == 'pull_request' && !github.event.repository.private
     runs-on: ubuntu-latest
     permissions:
       contents: read

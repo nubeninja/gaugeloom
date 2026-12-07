@@ -82,13 +82,19 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          {
-            python3 tools/release.py notes "$TAG"
-            printf '\n### Install or update\n\n'
-            printf '```\n/plugin marketplace add nubeninja/gaugeloom\n/plugin install gaugeloom@gaugeloom-solo\n```\n\n'
-            printf 'Already installed: `/plugin marketplace update gaugeloom-solo`, then `/reload-plugins`.\n'
-            printf 'Verify the archive: `gh attestation verify gaugeloom-%s.tar.gz --repo %s`\n' "$TAG" "$GITHUB_REPOSITORY"
-          } > dist/notes.md
+          python3 tools/release.py notes "$TAG" > dist/notes.md
+          cat >> dist/notes.md <<EOF
+
+          ### Install or update
+
+          \`\`\`
+          /plugin marketplace add nubeninja/gaugeloom
+          /plugin install gaugeloom@gaugeloom-solo
+          \`\`\`
+
+          Already installed: \`/plugin marketplace update gaugeloom-solo\`, then \`/reload-plugins\`.
+          Verify the archive: \`gh attestation verify gaugeloom-${TAG}.tar.gz --repo ${GITHUB_REPOSITORY}\`
+          EOF
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

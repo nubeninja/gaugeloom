@@ -122,20 +122,48 @@ Full examples: [serverless-api](skills/gaugeloom/examples/serverless-api) (nothi
 and [three-tier-terraform](skills/gaugeloom/examples/three-tier-terraform) (an existing alarm and
 log group, so it shows `iac-patch/`).
 
-## Why it is different
+## What it is good at
 
-- **It reads Terraform, OpenTofu and Terragrunt**, not only CloudFormation and CDK.
-- **It interviews you,** so thresholds and severities fit your on-call and your users, not a blog post.
-- **It has an alert budget,** which stops alert fatigue at design time.
-- **Every metric name is verified** against AWS documentation, so no dashboard is silently empty.
-  This found three places where AWS's own recommended-alarms page lists dimensions that never
-  receive data.
-- **One design, four outputs:** CloudWatch, Prometheus, Grafana and an IaC patch never disagree.
-- **No account access,** so it is safe to run on any repository.
+- **It starts from what you deployed, so it asks less.** The inventory picks the questions. A
+  queue gets a staleness question, a database gets RTO and RPO, a cron job gets a missed-run
+  question, and a stack with no queues never hears about them. At most 10 questions, each with a
+  default, and it won't ask what the code already answers.
+- **Symptoms page, causes ticket.** User journeys get multiwindow SLO burn-rate alerts (14.4x and
+  6x). A cause alert pages only when the problem is definite and imminent, such as a full disk or
+  no healthy targets. Everything else is a ticket or a
+  panel. Nobody gets woken for a warning.
+- **An alert budget stops alert fatigue at design time.** The default is 15 notifying alerts.
+  Lower-priority alerts move to the dashboard and are listed as "considered, not alerted". If an SLO
+  already covers an alert, it's skipped and you're told why.
+- **Thresholds come from your stack, not a blog post.** Lambda duration is measured against its
+  own timeout and RDS storage against its allocated size. Queue age comes from your staleness
+  answer, replica lag from your RPO.
+- **Metric names are verified.** A wrong name means an empty graph. Every metric, dimension set and statistic in the map cites the
+  AWS page that confirms it. That check found three places where AWS's own recommended-alarms
+  page lists dimensions that never receive data (DynamoDB SystemErrors, ECS Service Connect,
+  SNS SMS).
+- **It builds on what you have.** Existing alarms, dashboards, log groups, X-Ray, Container
+  Insights, canaries, and Datadog, New Relic or OpenTelemetry agents are detected and never
+  duplicated. Weak spots become a numbered fix list: an alarm that notifies nobody, logs kept
+  forever, missing access logs.
+- **It writes into your IaC, in your style, and only after you approve.** Alarms come as
+  CloudFormation or Terraform that reference your resources (`!GetAtt WebAlb.LoadBalancerFullName`,
+  `aws_lb.web.arn_suffix`) and follow your repo's naming pattern. The only trace of the tool is
+  a `MadeUsing = gaugeloom` tag. That's it.
+- **You see it before you deploy it.** A self-contained preview, drawn like CloudWatch or Grafana,
+  shows every panel and where each alert fires. Change thresholds, severities or on/off in the
+  page, and gaugeloom remembers what you changed.
+- **Four outputs, one design.** CloudWatch, Prometheus with YACE, Grafana and the IaC patch can't
+  disagree.
+- **No account access.** It works from files. You can run it on any repo without credentials.
 
-The closest tool, [SLIC Watch](https://github.com/fourTheorem/slic-watch), adds alarms and
-dashboards to CloudFormation, SAM, CDK and Serverless Framework stacks at deploy time, without an
-interview, SLOs or a budget.
+### How it compares
+
+Other tools add alarms to a stack at deploy time, or give you per-service presets. They do that
+job well. gaugeloom works one step earlier, at design time. It reads Terraform, OpenTofu,
+Terragrunt, CloudFormation and CDK, asks about your users and your on-call, and puts SLO alerts
+first under a budget. It also builds on the monitoring you already have, and writes CloudWatch,
+Prometheus and Grafana from one design.
 
 ## Install, update, uninstall
 

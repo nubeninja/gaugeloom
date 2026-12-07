@@ -33,6 +33,40 @@ def entrypoints(inv: dict) -> list[dict]:
     return out
 
 
+GRAFANA_STACK = {"Grafana", "Grafana Agent", "Prometheus"}
+VENDORS = {"Datadog", "New Relic", "Dynatrace", "Sumo Logic", "Splunk Observability", "Elastic", "Elastic APM", "Honeycomb"}
+
+
+def recommend_platform(facts: dict[str, Any]) -> dict[str, Any]:
+    """Suggest where the dashboards should live, from what discovery found. A suggestion, never a decision:
+    the user picks, and the reason is shown with it. Rules run in order and the first match wins."""
+    tools = facts["existing_tools"]
+    grafana = [t for t in tools if t in GRAFANA_STACK]
+    vendors = [t for t in tools if t in VENDORS]
+    n = facts["resource_count"]
+    if grafana:
+        value, reason = "grafana_self_hosted", f"the IaC already runs {', '.join(grafana)}, so a Grafana you operate fits what you have."
+        label = "Grafana self-hosted"
+    elif facts["has_amp"] or facts["has_eks"]:
+        value = "grafana_cloud"
+        label = "Grafana Cloud"
+        reason = "Kubernetes and Prometheus metrics do not all live in CloudWatch; one hosted Grafana reads both and you run nothing."
+    else:
+        value = "cloudwatch"
+        label = "CloudWatch"
+        reason = f"the {n} resources found are AWS-managed services that CloudWatch already has metrics for; there is nothing to host or sign up for."
+        if "dashboard" in " ".join(facts["subjects"].get("existing_obs", [])).lower():
+            reason += " The IaC already has a CloudWatch dashboard."
+    notes = []
+    if facts["regions_count"] > 1:
+        notes.append(
+            f"The stack spans {facts['regions_count']} regions: CloudWatch can chart several regions on one dashboard, and Grafana makes that easier."
+        )
+    if vendors:
+        notes.append(f"Found {', '.join(vendors)}: gaugeloom cannot write there, so the report lists what it covers and what to retire.")
+    return {"value": value, "label": label, "reason": reason, "suggestion": f"{label}, because {reason}", "notes": notes}
+
+
 def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
     queues = [q for q in of_kind(inv, "sqs_queue") if not q["props"].get("is_dlq")]
     dbs = of_kind(inv, *DB_KINDS)
@@ -69,6 +103,8 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "hint_routes": (app_hints or {}).get("routes", []),
         "hint_services": (app_hints or {}).get("services", []),
     }
+    facts["discovered"] = bool(inv["resources"])
+    facts["platform"] = recommend_platform({**facts, "subjects": {"existing_obs": obs.summary(inv)}})
     # Names per question subject, so a question names "orders-queue", not "your queue".
     facts["subjects"] = {
         "db": [r["label"] for r in dbs],

@@ -4,9 +4,11 @@ The engine chooses the questions. This file covers how to ask them and how to re
 
 ## Rules
 
-- Ask round 1 in one message. Never more than the questions in `questions.yaml` (at most 10).
+- Ask with the interactive picker (`AskUserQuestion`): a question with `options` is one picker question,
+  up to 4 per call; without the tool, one text message. Never more than the questions the engine
+  selected (at most 10 in round 1, in two steps: the questions that need no IaC first, the rest after discovery).
 - Keep the engine's order: core, resource, governance, application.
-- Show each question's default and its "why" line. The user can reply "defaults are fine".
+- Show each question's default (it is the first option) and its "why" line. The user can pick "defaults are fine".
 - Name resources exactly as the question does ("prod-orders-queue", not "your queue").
 - List what was inferred from the IaC so the user can correct it.
 - Never ask what `inferred_from_iac` already states.
@@ -18,15 +20,28 @@ The engine chooses the questions. This file covers how to ask them and how to re
 ## Dashboard home
 
 `dashboard_home` is `cloudwatch | grafana_ec2 | grafana_self_hosted | grafana_cloud`; it is skipped when
-the IaC has Amazon Managed Grafana. Grafana answers add the `grafana` output, so they never
-contradict `tooling.outputs`. Ask it as: "Where should the dashboards live? I will draw a sample of that
-tool for you to review before any code is written."
+the IaC has Amazon Managed Grafana, and asked only after discovery (it needs an inventory). The engine
+suggests one (`facts.recommend_platform`): Grafana or Prometheus already in the IaC gives self-hosted
+Grafana, Kubernetes or Amazon Managed Prometheus gives Grafana Cloud, otherwise CloudWatch. The suggestion
+is the first option, marked "(Recommended)", with its reason as the description; show it, and let the user
+pick any of the four. Grafana answers add the `grafana` output, so they never contradict `tooling.outputs`.
+
+## Picker rules
+
+- `header` is at most 12 characters; the picker takes 2 to 4 options and adds "Other" itself.
+- The picked option's `value` is the answer, written to `answers.yaml` as is (a string, or a mapping such as
+  `{rto_minutes: 60, rpo_minutes: 15}`). A free-text "Other" reply goes through the table below.
+- `tooling` has no options, because the answer is a structure. Ask where alerts go as a picker (Email, Slack,
+  PagerDuty, SNS topic), write `notify: [{type: <choice>, target: <text or null>}]`, and keep the other
+  fields at their defaults. Ask for the address or channel only as a short text follow-up.
+- `journeys` and `dependencies` are lists: offer the default (it names the resources found) as the first choice,
+  and take targets as text only when the user wants to change them.
 
 ## Example round-1 message
 
 > I read `plan.json`: 11 resources (an API Gateway REST API with 2 routes, 4 Lambda functions, an SQS queue with a DLQ, a DynamoDB table, a nightly EventBridge schedule, and an SNS topic). From the IaC I already know: there is one environment (prod), one region, and the queue has a DLQ.
 >
-> 10 questions. Reply in any form; anything you skip keeps its default.
+> 10 questions, as pickers. The first choice in each is the default; anything you skip keeps it.
 >
 > **Core**
 > 1. What does downtime cost: revenue, regulated, or internal only? *(default: internal)*. This sets how strict and how loud the alerts are.

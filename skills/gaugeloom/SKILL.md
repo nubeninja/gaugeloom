@@ -52,20 +52,19 @@ If Python 3.10+ or PyYAML is missing, ask the user before installing anything.
 
 ## Workflow
 
-### 0. First message: core questions and the IaC file together
+### 0. First message: the IaC file, and the questions that need no IaC
 
-Start every run the same way, before reading any IaC. Run `questions --no-iac -o out` and,
-in one message:
+Start every run the same way, before reading any IaC. Run `questions --no-iac -o out`. It selects the
+questions that need nothing from the IaC (downtime cost, on-call, where alerts go, last incident). Then:
 
-- ask the core round-1 questions from `out/questions.yaml`, exactly as selected, each with its
-  default and one-line why. `dashboard_home` comes first: where the dashboards should live
-  (CloudWatch, Grafana on EC2, self-hosted Grafana, Grafana Cloud). Never assume CloudWatch
-  without asking;
-- ask for the IaC file the engine needs (step 1), if it is not already in the repo.
+1. Say in one line what you need (step 1: the IaC file) and why, if it is not already in the repo.
+2. Ask those questions with the interactive picker (see "How to ask" below), not as a text list.
+   The user can answer while producing the file, or pick the defaults.
+3. Write the answers into `out/answers.yaml` (step 3).
 
-The user can answer the questions while producing the file, or say "defaults are fine".
-Write the answers into `out/answers.yaml` (see step 3). If the user says to skip the plan or
-state, keep going with the interview and tell them plainly what the engine needs to design.
+Do not ask where the dashboards should live yet. That depends on what discovery finds (step 3).
+If the user says to skip the plan or state, keep going with the interview and tell them plainly
+what the engine needs to design.
 
 ### 1. Get machine-readable IaC
 
@@ -103,35 +102,52 @@ what was found, including the observability already there, and name anything uns
 will not be monitored) or unresolved (it becomes a parameter). Do not design from an empty
 inventory; check the file and format instead. The interview still goes ahead (step 0).
 
-### 3. Finish the interview (at most 10 questions in round 1, all told)
+### 3. Finish the interview: suggest a platform from what was found, then ask the rest
 
-The core questions went out in step 0. Once the inventory exists, run
-`questions inventory.json --answers out/answers.yaml` (with `--hints` when the repository has an
-OpenAPI file or a README that names external services). It writes `out/questions-round2.yaml`
-with the follow-ups unlocked by the answers and, under `from_iac`, the questions the IaC made
-applicable, within what is left of the cap of 10; it also adds their defaults to
-`out/answers.yaml`. Ask them in one message. If the run started from an inventory you already
-had, `questions inventory.json` gives the whole round 1 at once. Present questions exactly as
-selected:
+Once the inventory exists, run `questions inventory.json --answers out/answers.yaml` (with `--hints`
+when the repository has an OpenAPI file or a README that names external services). It writes
+`out/questions-round2.yaml`: the follow-ups unlocked by the answers, and under `from_iac` the
+questions the IaC made applicable, within what is left of the cap of 10 (their defaults are added to
+`out/answers.yaml`). If the run started from an inventory you already had, `questions inventory.json`
+gives the whole round 1 at once.
 
-- One message, grouped by layer (core first), each question with its default and its one-line
-  "why I'm asking". Show defaults so the user can answer "defaults are fine".
-- Mention what was inferred from the IaC (`inferred_from_iac`) so the user can correct it.
-- Mention that questions beyond the cap use defaults (`assumed_defaults`).
-- Existing observability changes the questions on its own. Nothing found in the IaC:
-  `observability_outside_iac` asks whether the user monitors the stack elsewhere, and a yes
-  unlocks `external_coverage` (what those tools already alert on; complement or replace).
-  Something found: `integration` asks whether fixes and new alarms go into the existing IaC
-  (as a patch for approval) or a separate stack.
+Lead with discovery, in 2 or 3 lines: what was found, what is already monitored, what is unsupported.
+Then ask `dashboard_home` first. The engine has already chosen a suggestion from the discovery
+(Grafana or Prometheus in the IaC points to self-hosted Grafana; Kubernetes or Amazon Managed
+Prometheus points to Grafana Cloud; plain AWS-managed services point to CloudWatch), put it first with
+"(Recommended)", and written the reason in its description. Show that reason; never recommend a
+platform the engine did not. Its `notes` (several regions, a vendor tool gaugeloom cannot write to)
+go in the same message. Then ask the remaining questions, grouped by layer (core first).
 
-Write the answers into `out/answers.yaml` using each question's `answer` shape, and remove
-each answered id from `_unanswered` (what remains is reported as an assumption). Then run
-`questions --answers out/answers.yaml`; if round 2 has follow-ups (at most 5), ask them in one
-message and add them to `out/answers.yaml`. See `references/interview.md` for the answer shapes, how to
-map free-text replies, and an example message.
+Mention what was inferred from the IaC (`inferred_from_iac`) so the user can correct it, and that
+questions beyond the cap use defaults (`assumed_defaults`). Existing observability changes the
+questions on its own. Nothing found in the IaC: `observability_outside_iac` asks whether the user
+monitors the stack elsewhere, and a yes unlocks `external_coverage`. Something found: `integration`
+asks whether fixes and new alarms go into the existing IaC (as a patch for approval) or a separate stack.
 
-If the user wants speed ("just use defaults"), skip the interview, keep `_unanswered` intact,
-and say clearly that every answer is an assumption listed in the report.
+Write the answers into `out/answers.yaml` using each question's `answer` shape, and remove each
+answered id from `_unanswered` (what remains is reported as an assumption). If round 2 has follow-ups
+(at most 5), ask them the same way and add them. See `references/interview.md` for the answer shapes
+and how to map free-text replies.
+
+If the user wants speed ("just use defaults"), skip the interview, keep `_unanswered` intact, and
+say clearly that every answer is an assumption listed in the report.
+
+#### How to ask
+
+Use the interactive picker, the `AskUserQuestion` tool, so the user chooses instead of typing:
+
+- A question with `options` becomes one picker question: `header` is the title, `ask` is the question
+  text (add the `why` in brackets), and each option is a choice with its `label` and `description`, in
+  the order given (the default or recommended one is first). The picker adds "Other" for free text.
+  The answer is the chosen option's `value`; map a free-text reply with `references/interview.md`.
+- Up to 4 picker questions go in one call, with core questions first. More than 4 take more calls.
+- A question without `options` (journeys, alert destinations, dependencies) cannot be a picker in one
+  step. Turn it into one or two picker questions from its `answer` shape, offering the default and the
+  likely choices, for example alert destination: Email, Slack, PagerDuty, SNS topic. Ask a free-text
+  follow-up only for what a picker cannot hold (an address, a channel).
+- If `AskUserQuestion` is not available, ask the same questions in one text message with their defaults.
+- Never change a question's wording, order or options on your own; the engine selects them.
 
 ### 4. Design, preview, approve, then generate code
 

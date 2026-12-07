@@ -8,7 +8,11 @@
 #   subject       key in facts.subjects; the question names those resources ({resource})
 #   ask           question text shown to the user
 #   default       structured default used when unanswered (recorded as an assumption)
-#   default_from  name of a code-computed default (journeys, tooling, environments, dependencies)
+#   default_from  name of a code-computed default (journeys, tooling, environments, dependencies, dashboard_home)
+#   header        one or two words, at most 12 characters: the title of the picker question
+#   options       2 to 4 {value, label, description}: the choices for an interactive picker. A value is the
+#                 answer itself (a string or a mapping). The default is listed first and marked in its label;
+#                 'Other' (free text) is always offered by the picker, so options need not be exhaustive
 #   answer        shape of the structured answer Claude writes to answers.yaml
 #   changes       what this answer changes in the output (no effect, no question)
 #   why           one line shown to the user
@@ -18,18 +22,25 @@
 # queue_has_dlq, queue_missing_dlq, has_async_lambda, has_scheduled_jobs, has_autoscaling,
 # has_public_entrypoint, has_compute, has_eks, has_amp, has_amg, regions_count, envs_detected,
 # existing_alarm_count, has_existing_observability, unresolved_count, tier2_suggestion_count,
-# app_hints.
+# app_hints, discovered (the inventory has resources), platform (suggested dashboard home with its reason).
 
 questions:
   # ---- core: IaC can never know these ----
   - id: dashboard_home
     layer: core
-    applies_when: "not has_amg"
-    ask: "Where should the dashboards live: CloudWatch, Grafana on an EC2 instance, Grafana self-hosted on your own machine or cluster, or Grafana Cloud? I will draw a sample of that tool for you to review before any code is written."
-    default: cloudwatch
+    applies_when: "discovered and not has_amg"
+    ask: "Where should the dashboards live? My suggestion, from what I found: {recommendation} I will draw a sample of the one you pick for you to review before any code is written."
+    default_from: dashboard_home
     answer: "one of: cloudwatch | grafana_ec2 | grafana_self_hosted | grafana_cloud"
     changes: "Preview look (CloudWatch console or Grafana); which dashboard file is generated (CloudWatch dashboard or Grafana dashboard, so grafana_* adds the grafana output); Grafana data-source setup notes (EC2 instance role, local credentials, or an IAM user for Grafana Cloud)"
     why: "You approve a picture of the real tool, then it becomes code."
+    header: "Dashboards"
+    options:
+      - {value: cloudwatch, label: "CloudWatch", description: "Nothing to host: the metrics are already there, and dashboards and alarms deploy with your IaC."}
+      - {value: grafana_ec2, label: "Grafana on EC2", description: "A small instance you run. It reads CloudWatch through its instance role; you patch and back it up."}
+      - {value: grafana_self_hosted, label: "Grafana self-hosted", description: "Your own machine or cluster. It reads CloudWatch with local or role credentials."}
+      - {value: grafana_cloud, label: "Grafana Cloud", description: "Hosted by Grafana Labs, nothing to run. It reads CloudWatch with an IAM user or role you create."}
+
 
   - id: downtime_cost
     layer: core
@@ -42,6 +53,12 @@ questions:
     follow_ups:
       - {when: "value == 'revenue'", ask_id: peak_hours}
       - {when: "value == 'regulated'", ask_id: compliance}
+    header: "Downtime"
+    options:
+      - {value: revenue, label: "Revenue", description: "Downtime loses sales or customers. Strict thresholds and more pages."}
+      - {value: regulated, label: "Regulated", description: "Audit or legal duties apply. Strict thresholds plus evidence panels."}
+      - {value: internal, label: "Internal only", description: "Staff are inconvenienced, customers are not. Quieter alerts."}
+
 
   - id: journeys
     layer: core
@@ -63,11 +80,17 @@ questions:
     why: "Every page must be urgent and actionable; the rest become tickets."
     follow_ups:
       - {when: "value == 'nobody'", ask_id: digest_only}
+    header: "On-call"
+    options:
+      - {value: 24x7, label: "24/7", description: "Someone can act at any hour. Urgent alerts page."}
+      - {value: office_hours, label: "Office hours", description: "Pages only in working hours; the rest wait for the morning."}
+      - {value: nobody, label: "Nobody", description: "No pager. Every page becomes a ticket and saturation goes to a daily digest."}
+
 
   - id: tooling
     layer: core
     applies_when: ""
-    ask: "What do you already run for alerts and dashboards (CloudWatch only, Prometheus, Grafana) and where should alerts go (Slack, PagerDuty, email)?"
+    ask: "Where should alerts go: email, Slack, PagerDuty or an SNS topic, and to which address or channel? (Where the dashboards live is a separate question; say so if you also want Prometheus rules.)"
     default_from: tooling
     answer: "{outputs: subset of [cloudwatch, prometheus, grafana], grafana_datasource: cloudwatch | prometheus, notify: list of {type: email | slack | pagerduty | sns, target}}"
     changes: "Which outputs are generated, Grafana data source, SNS targets and Alertmanager receivers"
@@ -77,7 +100,7 @@ questions:
 
   - id: observability_outside_iac
     layer: core
-    applies_when: "not has_existing_observability"
+    applies_when: "discovered and not has_existing_observability"
     ask: "I found no alarms, dashboards or monitoring agents in the IaC. Do you already monitor this stack outside it (alarms made in the console, Datadog, New Relic, Grafana, Prometheus)? If yes, with which tools?"
     default: {exists: false, tools: []}
     answer: "{exists: bool, tools: list of tool names}"
@@ -85,6 +108,13 @@ questions:
     why: "Two alerts for one problem teach people to ignore both."
     follow_ups:
       - {when: "exists", ask_id: external_coverage}
+    header: "Outside IaC"
+    options:
+      - {value: {exists: false, tools: []}, label: "No", description: "Nothing watches this stack outside the IaC."}
+      - {value: {exists: true, tools: [Datadog]}, label: "Datadog", description: "Datadog already alerts on it. I will ask what it covers."}
+      - {value: {exists: true, tools: [New Relic]}, label: "New Relic", description: "New Relic already alerts on it. I will ask what it covers."}
+      - {value: {exists: true, tools: [Grafana]}, label: "Grafana or Prometheus", description: "A Grafana or Prometheus setup outside the IaC already alerts on it."}
+
 
   # ---- resource-driven: asked only when the resource exists ----
   - id: rto_rpo
@@ -96,6 +126,12 @@ questions:
     answer: "{rto_minutes, rpo_minutes}"
     changes: "Alarm evaluation windows (detection must fit inside the RTO); replica lag threshold from the RPO"
     why: "Detection time must fit inside your recovery time."
+    header: "Recovery"
+    options:
+      - {value: {rto_minutes: 15, rpo_minutes: 1}, label: "Strict", description: "Down 15 minutes at most, almost no data loss."}
+      - {value: {rto_minutes: 60, rpo_minutes: 15}, label: "Typical", description: "Down an hour at most, up to 15 minutes of data."}
+      - {value: {rto_minutes: 240, rpo_minutes: 60}, label: "Relaxed", description: "Down 4 hours at most, up to an hour of data."}
+
 
   - id: queue_staleness
     layer: resource
@@ -106,6 +142,12 @@ questions:
     answer: "{seconds} (or a map of queue name to seconds)"
     changes: "ApproximateAgeOfOldestMessage threshold and severity"
     why: "A deep queue is fine; a stale one is not."
+    header: "Queue age"
+    options:
+      - {value: {seconds: 60}, label: "1 minute", description: "Users or downstream jobs notice quickly."}
+      - {value: {seconds: 300}, label: "5 minutes", description: "Typical for background work."}
+      - {value: {seconds: 1800}, label: "30 minutes", description: "Batch-style work where lateness is fine."}
+
 
   - id: dlq_owner
     layer: resource
@@ -116,6 +158,12 @@ questions:
     answer: "one of: page | ticket | digest"
     changes: "DLQ depth alarm severity and routing"
     why: "Dead letters are only useful if someone owns them."
+    header: "Dead letters"
+    options:
+      - {value: page, label: "Page", description: "One dead message wakes someone."}
+      - {value: ticket, label: "Ticket", description: "A ticket is opened for the next working day."}
+      - {value: digest, label: "Daily digest", description: "Counted in a daily summary, no ticket."}
+
 
   - id: async_failures
     layer: resource
@@ -146,6 +194,12 @@ questions:
     answer: "{peak_multiplier, scale_out_minutes}"
     changes: "Saturation thresholds and evaluation windows"
     why: "Saturation alerts should fire before scaling runs out, not at a fixed 80%."
+    header: "Peak load"
+    options:
+      - {value: {peak_multiplier: 2, scale_out_minutes: 5}, label: "About 2x normal", description: "Modest peaks."}
+      - {value: {peak_multiplier: 3, scale_out_minutes: 5}, label: "About 3x normal", description: "Typical daily or weekly peaks."}
+      - {value: {peak_multiplier: 10, scale_out_minutes: 5}, label: "10x or more", description: "Sales events or launches."}
+
 
   - id: multi_region
     layer: resource
@@ -155,6 +209,11 @@ questions:
     answer: "one of: per_region | aggregate"
     changes: "Dashboard grouping and alarm scope"
     why: "Failover design decides what a healthy region looks like."
+    header: "Regions"
+    options:
+      - {value: per_region, label: "Per region", description: "An alarm and a dashboard row for each region."}
+      - {value: aggregate, label: "Aggregate", description: "One combined view; use when the regions are interchangeable."}
+
 
   # ---- application-driven: what IaC does not show ----
   - id: traffic_shape
@@ -165,6 +224,12 @@ questions:
     answer: "{shape: steady | spiky | batch, error_rate_pct (or null), p99_ms (or null)}"
     changes: "Evaluation windows (spiky gets longer windows); thresholds marked 'review after 2 weeks' when baselines are unknown"
     why: "Many thresholds depend on your normal baseline."
+    header: "Traffic"
+    options:
+      - {value: {shape: steady, error_rate_pct: null, p99_ms: null}, label: "Steady", description: "Roughly the same load all day."}
+      - {value: {shape: spiky, error_rate_pct: null, p99_ms: null}, label: "Spiky", description: "Bursts; alerts get longer windows."}
+      - {value: {shape: batch, error_rate_pct: null, p99_ms: null}, label: "Batch-like", description: "Work arrives in runs; absence alerts matter."}
+
 
   - id: dependencies
     layer: application
@@ -183,6 +248,12 @@ questions:
     answer: "{cadence: daily | weekly | monthly, markers: bool}"
     changes: "Deploy annotation guidance; post-deploy comparison panels"
     why: "Most incidents follow a change."
+    header: "Deploys"
+    options:
+      - {value: {cadence: daily, markers: true}, label: "Daily", description: "Frequent changes; deploy markers on the dashboards."}
+      - {value: {cadence: weekly, markers: true}, label: "Weekly", description: "A regular release rhythm; deploy markers on the dashboards."}
+      - {value: {cadence: monthly, markers: true}, label: "Monthly or less", description: "Rare, large changes; deploy markers on the dashboards."}
+
 
   - id: last_incident
     layer: application
@@ -213,6 +284,11 @@ questions:
     answer: "one of: existing_iac | separate_stack"
     changes: "existing_iac writes iac-patch/: alarms that reference your resources directly, plus fixes to your existing alarms and settings; separate_stack keeps everything in cloudwatch/alarms.yaml"
     why: "Alarms that live next to the resources they watch get reviewed and changed together."
+    header: "Alarm home"
+    options:
+      - {value: existing_iac, label: "In your IaC", description: "A patch you approve; alarms reference your resources directly."}
+      - {value: separate_stack, label: "Separate stack", description: "Everything in one new gaugeloom stack; your IaC is untouched."}
+
 
   - id: budget
     layer: governance
@@ -222,6 +298,12 @@ questions:
     answer: "one of: small | medium | large"
     changes: "How many Tier 2 metrics are suggested (small 3, medium 8, large all); the alert budget"
     why: "Custom metrics cost money; you decide how many are worth it."
+    header: "Budget"
+    options:
+      - {value: small, label: "Small", description: "Under $20 a month; 3 custom metrics at most."}
+      - {value: medium, label: "Medium", description: "Under $100 a month; up to 8 custom metrics."}
+      - {value: large, label: "Large", description: "All suggested custom metrics."}
+
 
   # ---- follow-ups: only asked when unlocked by an answer ----
   - id: peak_hours

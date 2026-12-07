@@ -31,6 +31,17 @@ def load_bank(path: Path | None = None) -> list[dict]:
                 raise ValueError(f"question {q.get('id')}: missing {key}")
         if "default" not in q and "default_from" not in q:
             raise ValueError(f"question {q['id']}: needs default or default_from")
+        if q.get("options"):
+            opts = q["options"]
+            if not 2 <= len(opts) <= 4:
+                raise ValueError(f"question {q['id']}: a picker needs 2 to 4 options, has {len(opts)}")
+            if not q.get("header") or len(q["header"]) > 12:
+                raise ValueError(f"question {q['id']}: options need a header of at most 12 characters")
+            for o in opts:
+                if not all(o.get(k) is not None for k in ("value", "label", "description")):
+                    raise ValueError(f"question {q['id']}: every option needs value, label and description")
+            if "default" in q and q["default"] not in [o["value"] for o in opts]:
+                raise ValueError(f"question {q['id']}: default is not one of the options")
         for fu in q.get("follow_ups") or []:
             if fu["ask_id"] not in ids:
                 raise ValueError(f"question {q['id']}: follow-up {fu['ask_id']} not in bank")
@@ -63,6 +74,8 @@ def computed_default(name: str, facts: dict) -> Any:
             "grafana_datasource": "prometheus" if facts.get("has_amp") else "cloudwatch",
             "notify": [{"type": "email", "target": None}],
         }
+    if name == "dashboard_home":
+        return facts["platform"]["value"]
     if name == "environments":
         envs = facts.get("envs", [])
         prod = [e for e in envs if "prod" in e.lower() and "preprod" not in e.lower()]
@@ -78,16 +91,41 @@ def _render(q: dict, facts: dict) -> dict:
         subjects = facts.get("envs", [])
     names = ", ".join(subjects[:4]) + (f" and {len(subjects) - 4} more" if len(subjects) > 4 else "")
     default = computed_default(q["default_from"], facts) if q.get("default_from") else q["default"]
-    return {
+    rec = facts.get("platform") if q.get("default_from") == "dashboard_home" else None
+    ask = q["ask"].replace("{resource}", names or "this stack")
+    if rec:
+        ask = ask.replace("{recommendation}", rec["suggestion"][0].upper() + rec["suggestion"][1:].rstrip(".") + ".")
+    item = {
         "id": q["id"],
         "layer": q["layer"],
-        "ask": q["ask"].replace("{resource}", names or "this stack"),
+        "ask": ask,
         "subjects": subjects,
         "default": default,
         "answer": q.get("answer", "text"),
         "why": q["why"],
         "changes": q["changes"],
     }
+    if q.get("options"):
+        item["header"] = q["header"]
+        item["options"] = _options(q["options"], default, rec)
+    if rec and rec["notes"]:
+        item["notes"] = rec["notes"]
+    return item
+
+
+def _options(options: list[dict], default: Any, rec: dict | None) -> list[dict]:
+    """Picker choices, the default first. A suggestion from discovery is marked Recommended and carries its
+    reason; any other default is only marked default, since it is an assumption."""
+    out = []
+    for o in options:
+        item = {"value": o["value"], "label": o["label"], "description": o["description"]}
+        if o["value"] == default:
+            item["recommended"] = True
+            item["label"] += " (Recommended)" if rec else " (default)"
+            if rec:
+                item["description"] = rec["reason"][0].upper() + rec["reason"][1:]
+        out.append(item)
+    return sorted(out, key=lambda i: not i.get("recommended"))
 
 
 def select(facts: dict, bank: list[dict] | None = None, answered: dict | None = None, cap: int = ROUND1_CAP) -> dict:

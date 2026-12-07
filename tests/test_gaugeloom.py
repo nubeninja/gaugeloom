@@ -613,14 +613,15 @@ def test_core_questions_need_no_iac_and_the_iac_adds_the_rest(tmp_path):
     assert run.main(["questions", "--no-iac", "-o", str(out)]) == 0
     core = yaml.safe_load((out / "questions.yaml").read_text())
     ids = [q["id"] for q in core["questions"]]
-    assert ids[0] == "dashboard_home" and "downtime_cost" in ids and "oncall" in ids
-    assert all(q["layer"] == "core" or q["id"] == "last_incident" for q in core["questions"])
+    assert ids == ["downtime_cost", "oncall", "tooling", "last_incident"]  # nothing that needs the IaC
+    assert "dashboard_home" not in ids and "observability_outside_iac" not in ids
     inv = tmp_path / "inv.json"
     assert run.main(["inventory", str(FIXTURES / "three-tier" / "terraform.state.json"), "-o", str(inv)]) == 0
     answers = out / "answers.yaml"
     assert run.main(["questions", str(inv), "--answers", str(answers), "-o", str(out)]) == 0
     r2 = yaml.safe_load((out / "questions-round2.yaml").read_text())
     new = [q["id"] for q in r2["from_iac"]]
+    assert new[0] == "dashboard_home"  # the platform is asked first once discovery has run
     assert new and not set(new) & set(ids)  # nothing asked twice
     assert len(ids) + len(new) <= questions.ROUND1_CAP
     merged = yaml.safe_load(answers.read_text())
@@ -639,3 +640,73 @@ def test_all_writes_code_only_after_approval(tmp_path):
     assert not (out / "cloudwatch").exists() and not (out / "grafana").exists()
     assert run.main(["all", plan, "--answers", str(answers), "-o", str(out), "--approved"]) == 0
     assert (out / "cloudwatch" / "alarms.yaml").exists()
+
+
+def _round1(arch_or_inv):
+    inv = arch_or_inv if isinstance(arch_or_inv, dict) else inv_for(arch_or_inv)
+    fa = facts.compute(inv)
+    fa["tier2_suggestion_count"] = len(design.tier2_candidates(inv, design.load_map()))
+    return {q["id"]: q for q in questions.select(fa)["questions"] + questions.select(fa)["assumed_defaults"]}
+
+
+def test_platform_suggestion_follows_discovery():
+    plain = facts.compute(inv_for("three-tier"))["platform"]
+    assert plain["value"] == "cloudwatch" and "AWS-managed" in plain["reason"]
+
+    inv = inv_for("three-tier")
+    inv["resources"].append(
+        {"id": "x", "kind": "eks_cluster", "label": "prod-eks", "name": "prod-eks", "props": {}, "tags": {}, "flags": []}
+    )
+    assert facts.compute(inv)["platform"]["value"] == "grafana_cloud"
+
+    inv = inv_for("three-tier")
+    inv["observability"]["signals"].append({"type": "provider", "tool": "Grafana", "label": "Grafana", "evidence": "grafana_dashboard.x"})
+    assert facts.compute(inv)["platform"]["value"] == "grafana_self_hosted"
+
+    inv = inv_for("three-tier")
+    inv["regions"] = ["eu-west-1", "eu-central-1"]
+    inv["observability"]["signals"].append({"type": "provider", "tool": "Datadog", "label": "Datadog", "evidence": "datadog_monitor.x"})
+    notes = " ".join(facts.compute(inv)["platform"]["notes"])
+    assert "2 regions" in notes and "Datadog" in notes
+
+
+def test_platform_question_is_a_picker_with_the_suggestion_first():
+    q = _round1("three-tier")["dashboard_home"]
+    assert q["default"] == "cloudwatch" and q["header"] == "Dashboards"
+    assert [o["value"] for o in q["options"]][0] == "cloudwatch" and len(q["options"]) == 4
+    assert q["options"][0]["label"].endswith("(Recommended)") and "AWS-managed" in q["options"][0]["description"]
+    assert "AWS-managed" in q["ask"]  # the reason is in the question, for the text fallback
+
+
+def test_every_option_set_is_a_valid_picker():
+    for q in questions.load_bank():
+        opts = q.get("options")
+        if not opts:
+            continue
+        assert 2 <= len(opts) <= 4 and 0 < len(q["header"]) <= 12, q["id"]
+        assert len({json.dumps(o["value"], sort_keys=True) for o in opts}) == len(opts), q["id"]
+        assert all(o["label"] and o["description"] for o in opts), q["id"]
+        if "default" in q:
+            assert q["default"] in [o["value"] for o in opts], q["id"]
+
+
+def test_picker_options_put_the_default_first_and_mark_only_a_recommendation():
+    qs = _round1("serverless-api")
+    for qid in ("downtime_cost", "oncall"):
+        opts = qs[qid]["options"]
+        assert opts[0]["value"] == qs[qid]["default"] and opts[0]["label"].endswith("(default)")
+        assert not any("(Recommended)" in o["label"] for o in opts)  # only discovery recommends
+    assert qs["rto_rpo"]["options"][0]["value"] == qs["rto_rpo"]["default"]  # a mapping value works too
+
+
+def test_every_picked_option_is_a_usable_answer(tmp_path):
+    """Whatever the user picks, design still runs: each option value is a valid answer for its question."""
+    mmap = design.load_map()
+    inv = inv_for("serverless-api")
+    base = answers_for("serverless-api")
+    for q in questions.load_bank():
+        for o in q.get("options") or []:
+            if q["id"] not in base:
+                continue
+            d = design.design(inv, {**base, q["id"]: o["value"]}, mmap)
+            assert d["alerts"], (q["id"], o["value"])

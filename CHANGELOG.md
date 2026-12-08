@@ -7,6 +7,39 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-08
+
+The first public beta of gaugeloom. It reads your AWS infrastructure code, asks only what the code
+and your docs cannot answer, and designs the alerts, dashboards and SLOs your stack needs. It
+never touches your AWS account.
+
+### Highlights of 0.1
+
+- **Reads your IaC as it is:** CloudFormation and SAM, CDK (`cdk.out`), Terraform and OpenTofu
+  plan or state JSON, Terragrunt (one JSON per unit) and rendered Kubernetes manifests.
+- **Asks only what the code can't tell it:** questions are picked from what you deployed,
+  including your SLIs, SLOs, SLA and on-call. Targets already written in your README, docs,
+  runbooks or OpenAPI are quoted with file and line for you to confirm.
+- **No made-up numbers:** every threshold comes from your stack, your answers or your docs, and
+  the report says which. An alarm missing its number waits in a "waiting on you" list.
+- **Symptoms page, causes ticket:** multiwindow SLO burn-rate alerts on user journeys come first,
+  under an alert budget (15 notifying alerts by default); the rest go to the dashboard with the
+  reason.
+- **One design, four outputs:** CloudWatch alarms and dashboard, Prometheus rules with YACE and
+  Alertmanager, Grafana, and an IaC patch in your own CloudFormation or Terraform style.
+- **Preview before code:** a self-contained dashboard preview and a plain-language catalog of
+  every metric and alert. Ask in chat for changes; code is written only after you approve.
+- **Verified metric map:** every metric, dimension set and statistic cites the AWS page that
+  confirms it.
+- **10 slash commands:** `design`, `quick`, `review`, `explain`, `proposal`, `example`, `learn`,
+  `apply`, `check` and `help`.
+
+### Changed
+
+- README: the limits now match what ships (Kubernetes on EKS through Container Insights is
+  covered; no "review after two weeks" thresholds), and preview changes are asked for in chat.
+- `/gaugeloom:proposal` no longer mentions "review after two weeks" thresholds in the rollout.
+
 ## [0.1.0-beta.1] - 2026-12-08
 
 ### Added

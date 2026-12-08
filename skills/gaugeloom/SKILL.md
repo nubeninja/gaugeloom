@@ -1,7 +1,7 @@
 ---
 name: gaugeloom
 description: Design AWS monitoring from infrastructure code. Generates CloudWatch alarms, dashboards, SLO burn-rate alerts, Grafana dashboards and Prometheus rules for a Terraform, OpenTofu, Terragrunt, CloudFormation, CDK, SAM or Kubernetes repo, after an interview on SLOs, SLAs and on-call and a dashboard preview. Use when the user asks what to monitor in a stack or repo, or wants alerts, alarms, dashboards, SLOs or observability for their infrastructure, even when the repo only has .tf files. Not for general Grafana, PromQL or CloudWatch help with no infrastructure code.
-version: 0.1.0-beta.1
+version: 0.1.0-beta.2
 ---
 
 # gaugeloom: observability designed from infrastructure as code

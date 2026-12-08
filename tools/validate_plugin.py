@@ -3,7 +3,8 @@
 Run from anywhere: python tools/validate_plugin.py. Exit 1 on any problem. Needs PyYAML.
 
 - plugin.json, marketplace.json and the SKILL.md frontmatter parse, and their names agree
-- the version is the same in plugin.json, SKILL.md and pyproject.toml (see tools/release.py)
+- the version is the same in plugin.json, SKILL.md and pyproject.toml, and marketplace.json pins
+  the plugin source to this repo at tag v<version> (see tools/release.py)
 - every slash command in commands/ has a description, points only at engine files that exist,
   and is listed in the README
 - what the plugin ships stays inside the plugin directory's limits: no symlinks, no OS junk
@@ -64,8 +65,18 @@ def check() -> list[str]:
     entries = {p["name"]: p for p in market.get("plugins", [])}
     if plugin["name"] not in entries:
         problems.append(f"marketplace.json does not list the plugin {plugin['name']!r}")
-    elif entries[plugin["name"]].get("source") != "./":
-        problems.append("marketplace.json: the plugin source should be './' (this repo is the plugin)")
+    else:
+        entry = entries[plugin["name"]]
+        if "version" in entry:
+            problems.append("marketplace.json: drop the plugin entry's 'version'; plugin.json holds it and wins anyway")
+        src = entry.get("source")
+        if not isinstance(src, dict) or src.get("source") != "github" or src.get("repo") != release.REPO:
+            problems.append(f"marketplace.json: the plugin source should be the github repo {release.REPO} pinned to a release tag")
+        elif set(src) - {"source", "repo", "ref"}:
+            problems.append(
+                f"marketplace.json: the plugin source pins by 'ref' (the tag) only, found {sorted(set(src) - {'source', 'repo', 'ref'})}"
+            )
+        # the ref itself is checked against the version in release.version_problems()
     if re.search(r"npm|pip|uv|cargo|github|\bgh\b", market["name"]):
         problems.append(f"marketplace name {market['name']!r} uses a reserved word (npm, pip, uv, cargo, github, gh)")
     icon = plugin.get("icon")

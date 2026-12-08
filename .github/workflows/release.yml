@@ -1,6 +1,8 @@
 # Release: push a semver tag (v1.2.3, or v1.2.3-alpha.1 / -beta.1 / -rc.1 for a pre-release).
-# The tag must match the version in plugin.json, SKILL.md and pyproject.toml, and CHANGELOG.md
-# must have a section for it (`python tools/release.py bump X.Y.Z` does both). The workflow
+# The tag must match the version in plugin.json, SKILL.md and pyproject.toml and the plugin ref
+# in marketplace.json, CHANGELOG.md must have a section for it (`python tools/release.py bump
+# X.Y.Z` does all of that), and the tag must point at the head of main (main always equals the
+# latest release; see docs/RELEASING.md). The workflow
 # re-runs the tests, builds a source archive with a SHA-256 checksum and a build provenance
 # attestation, and publishes a GitHub release whose notes are that CHANGELOG section followed
 # by GitHub's generated list of merged pull requests.
@@ -40,6 +42,24 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: python tools/release.py check "$TAG"
+      - name: Marketplace pins this tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          ref=$(jq -r '.plugins[] | select(.name == "gaugeloom") | .source.ref' .claude-plugin/marketplace.json)
+          if [[ "$ref" != "$TAG" ]]; then
+            echo "::error::marketplace.json pins ${ref}, but the tag is ${TAG}: run python tools/release.py bump ${TAG#v}"
+            exit 1
+          fi
+      - name: Tag is the head of main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          if [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]]; then
+            echo "::error::${TAG} is not the head of main; merge the release into main, then tag main"
+            exit 1
+          fi
       - run: python tools/validate_plugin.py
       - run: ruff check skills tests tools
       - run: python -m pytest

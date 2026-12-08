@@ -91,7 +91,13 @@ and in `.pre-commit-config.yaml` together. Generated files (`skills/gaugeloom/ex
 How to add a resource type or a question, and which tests to update:
 [skills/gaugeloom/references/extending.md](skills/gaugeloom/references/extending.md).
 
-### Pull requests
+### Branches and pull requests
+
+`main` always equals the latest release, because the marketplace installs the tag that `main`
+names. Open your pull request as usual; the maintainer retargets it to the next release branch
+(`release/vX.Y.Z`) and merges it there, and that branch reaches `main` only when the release is
+cut ([docs/RELEASING.md](docs/RELEASING.md)). Never edit the version or the `ref` in
+`.claude-plugin/marketplace.json` by hand; `tools/release.py bump` owns both.
 
 - One topic per pull request. Add or update tests; CI must pass.
 - If generated examples change, regenerate them with the engine (never hand-edit) and say why in

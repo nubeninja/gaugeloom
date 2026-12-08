@@ -7,11 +7,21 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-08
+
 ### Added
 
 - Pre-commit hooks (`.pre-commit-config.yaml`): file hygiene, ruff, gitleaks, zizmor, actionlint,
   the repo rules, the example checks and the README diagram check on commit, and the tests on
   push. CI runs them in a new `pre-commit hooks` job.
+
+### Changed
+
+- The marketplace now pins the plugin to its release tag (`"source": {"source": "github", "repo":
+  "nubeninja/gaugeloom", "ref": "v0.1.0-beta.1"}`) instead of `./`, so installs get the tagged
+  release, never an unreleased commit. `tools/release.py bump` sets the ref, the validator and
+  tests enforce it, and the release workflow refuses a tag that differs from the ref or is not
+  `main`'s head. `main` now always equals the latest release.
 
 ## [0.1.0-alpha.2] - 2026-12-07
 

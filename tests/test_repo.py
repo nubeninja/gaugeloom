@@ -40,6 +40,40 @@ def test_tag_check(capsys):
     assert release.cmd_check("0.1.0") == 1
 
 
+def test_marketplace_pins_the_release_tag():
+    entry = release.marketplace_entry()
+    assert entry["source"] == {"source": "github", "repo": "nubeninja/gaugeloom", "ref": "v" + release.plugin_version()}
+    assert "version" not in entry, "plugin.json holds the version"
+
+
+def _sandbox(tmp_path, monkeypatch):
+    """Copy the versioned files to tmp_path and point release.py at the copies."""
+    for attr in ("PLUGIN_JSON", "MARKETPLACE_JSON", "SKILL_MD", "PYPROJECT", "CHANGELOG"):
+        src = getattr(release, attr)
+        dst = tmp_path / src.name
+        dst.write_text(src.read_text())
+        monkeypatch.setattr(release, attr, dst)
+
+
+def test_bump_pins_the_marketplace_to_the_new_tag(tmp_path, monkeypatch, capsys):
+    _sandbox(tmp_path, monkeypatch)
+    assert release.cmd_bump("9.8.7") == 0
+    assert release.marketplace_entry()["source"]["ref"] == "v9.8.7"
+    assert release.plugin_version() == "9.8.7"
+    assert release.version_problems() == []
+
+
+def test_a_stale_marketplace_ref_is_caught(tmp_path, monkeypatch, capsys):
+    import json
+
+    _sandbox(tmp_path, monkeypatch)
+    market = json.loads(release.MARKETPLACE_JSON.read_text())
+    market["plugins"][0]["source"]["ref"] = "v0.0.1"
+    release.MARKETPLACE_JSON.write_text(json.dumps(market))
+    assert any("marketplace.json source" in p for p in release.version_problems())
+    assert release.cmd_check("v" + release.plugin_version()) == 1
+
+
 def test_every_command_is_documented_in_help():
     help_text = (ROOT / "commands" / "help.md").read_text()
     for cmd in (ROOT / "commands").glob("*.md"):

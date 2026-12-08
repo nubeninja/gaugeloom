@@ -7,8 +7,9 @@ Read this in step 4 before presenting the preview, and in step 5 when `iac-patch
 `design --preview` writes only the review files (`preview/dashboard.html`, `metrics-and-alerts.md`,
 `observability-design.md`, `design.json`). The page is drawn as the tool chosen in `dashboard_home`
 (CloudWatch console look, or Grafana on EC2, self-hosted or Cloud). Open it for the user (`open` on
-macOS, `xdg-open` on Linux, the path the command prints) and lead the reply with it. The user can edit
-any threshold, severity or on/off in the page and press Export edits to get `edits.json`.
+macOS, `xdg-open` on Linux, the path the command prints) and lead the reply with it. Treat the page as
+read-only: the user asks you for changes in chat. (The page has an Export edits button; do not point the
+user to it. If they use it anyway, handle the file as below.)
 
 What the page shows, top to bottom, and how to talk about it:
 
@@ -21,15 +22,25 @@ What the page shows, top to bottom, and how to talk about it:
 - Then journeys and SLOs, and one section per purpose (edge, load balancing, compute, data, messaging,
   network), each resource under its own heading.
 
-## Edits and learning
+## Changing an alert
 
-When the user brings `edits.json`, run `learn OUT edits.json`. It writes `overrides.yaml` and prints
-`worth a look:` lines for the few edits that matter (an unreachable threshold, a user-facing alert turned
-off, a page with nobody on call, a page threshold raised over 3x). Relay only those lines, with the
-suggested alternative; accept every other edit without comment. Ask once whether to learn from the
-change: if yes, add `--generalize` so every alert on the same resource type and metric follows it. Then
-re-run `design --preview` and show the page again. Edits are limited to threshold, severity and on/off, so
-no unverified metric name can enter.
+When the user asks for a change in chat, find the alert's `id` in `design.json` (match loosely on title,
+metric or resource; if several match, ask which) and write `OUT/edits.json`:
+
+```json
+{"alerts": {"prod-web-cpu-high": {"severity": "ticket"}, "prod-db-read-latency": {"threshold": 0.05}, "prod-web-alb-rejected-connections": {"disabled": true}}}
+```
+
+Only `threshold` (in the alert's own unit, as in `design.json`), `severity` (`page`, `ticket`, `digest`)
+and `disabled` can change, so no unverified metric name can enter. Run `learn OUT OUT/edits.json`. It
+merges the edit into `overrides.yaml` and prints `worth a look:` lines for the few edits that matter (an
+unreachable threshold, a user-facing alert turned off, a page with nobody on call, a page threshold raised
+over 3x). Relay only those lines, with the suggested alternative; accept every other edit without comment.
+Add `--generalize` only when the user asks for the change on every similar alert ("all Lambda error
+alarms"); do not offer it otherwise. Then re-run `design --preview` and show the page again.
+
+A change that comes from a wrong answer (a staleness, a limit, an SLO target) belongs in `answers.yaml`,
+not in an edit: fix the answer and re-run `design`.
 
 ## After approval
 

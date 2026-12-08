@@ -51,7 +51,7 @@ $GL inventory <iac...> [--k8s <manifests...>] -o inventory.json
 $GL questions inventory.json -o out --answers out/answers.yaml --evidence out/evidence.json [--hints openapi.yaml README.md]
 $GL design inventory.json out/answers.yaml -o out --preview      # review files only
 $GL design inventory.json out/answers.yaml -o out [--budget 15]  # after approval: code + checks
-$GL learn out edits.json [--generalize]            # edits exported from the preview
+$GL learn out edits.json [--generalize]            # alert changes the user asked for in chat
 $GL check out                                      # re-run offline checks
 $GL all <iac...> --answers answers.yaml -o out     # inventory + preview + check (--approved for code)
 ```
@@ -105,8 +105,8 @@ If the user says to stop asking, stop: unanswered routing choices use the fallba
 report, unanswered numbers stay null and their alarms wait. Say so plainly.
 
 **Asking.** Use `AskUserQuestion`, up to 4 questions per call, and say where the user is ("5 to 8 of
-16"). Ask evidence-backed questions as confirmations ("docs/sla.md line 12 says 99.9%: keep, change
-or ignore?"). Number questions have no default and you must not mark one. Without the picker, ask a
+16"). Confirm document evidence as one batch ("keep all 4 documented values, or review them?"); ask
+one by one only for conflicts or when the user wants to review. Number questions have no default and you must not mark one. Without the picker, ask a
 numbered list in one message. `references/interview.md` has the picker mapping, the answer shapes
 and how to map free-text replies; read it before the first question.
 
@@ -114,7 +114,7 @@ and how to map free-text replies; read it before the first question.
 
 If the inventory has no region (CloudFormation, CDK), ask for it and pass `--region`. Run
 `design --preview`, open `preview/dashboard.html` for the user and lead your reply with it. Read
-`references/review.md` for what each panel means, how to handle `edits.json` with `learn`, and what to
+`references/review.md` for what each panel means, how to apply changes the user asks for, and what to
 do when checks fail or alarms are waiting. After the user approves, run `design` without `--preview`;
 `references/outputs.md` describes every generated file.
 
@@ -128,8 +128,9 @@ ask which items to apply, apply only those in the repo's own layout and naming, 
 Lead with the outcome: alerts by severity, journeys covered, top IaC risks, improvements, alarms
 waiting on an answer, and parameters to fill. Point to `preview/dashboard.html` and
 `observability-design.md`. Offer the deploy commands from the report; never run them. To change an
-alert, have the user edit it in the preview (or change the answer, or `--budget`), run `learn`, and
-re-run `design`; do not hand-edit generated files unless asked.
+alert, the user just says so ("make that a ticket", "turn off the CPU alarm"): write the edit to
+`edits.json` yourself, run `learn`, and re-run `design` (details in `references/review.md`). Do not
+send the user to the preview's export button, and do not hand-edit `overrides.yaml` or generated files.
 
 ## Explaining results honestly
 

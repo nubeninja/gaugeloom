@@ -12,8 +12,12 @@ The engine chooses the questions. This file covers how to ask them and how to re
 - Show each question's "why" line. Routing and layout questions have a default (the first option);
   questions about numbers have none, and none of their options is marked. Never offer "defaults are fine"
   for numbers: an unanswered number leaves its alarms waiting, and the user should know that.
-- Ask a question that carries `evidence` as a confirmation: quote the document, give its file and line,
-  and offer keep, change or ignore.
+- Confirm document evidence in one batch, not one question per value: list every cited value with its
+  file and line, then ask one picker question, "Keep all N documented values" or "Review them one by
+  one". Keep all writes each value into `answers.yaml` with its `_sources` entry and removes those
+  questions from the round. Ask individually only for a value in `conflicts` (show both sides) or when
+  the user picks "Review", and then as keep, change or ignore. Nothing from a document is used without
+  this confirmation.
 - Name resources exactly as the question does ("prod-orders-queue", not "your queue").
 - List what was inferred from the IaC so the user can correct it.
 - Never ask what `inferred_from_iac` already states.

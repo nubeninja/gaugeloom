@@ -8,7 +8,7 @@ run.py evidence REPO_DIR -o OUT_DIR                  (SLAs, SLOs, targets and th
 run.py questions (inventory.json | --no-iac) [--hints openapi.yaml README.md] [--evidence OUT_DIR/evidence.json]
                  [--answers answers.yaml] -o OUT_DIR
 run.py design inventory.json answers.yaml -o OUT_DIR [--budget 15] [--preview] [--force]
-run.py learn OUT_DIR edits.json [--generalize]       (edits.json comes from the preview's Export edits button)
+run.py learn OUT_DIR edits.json [--generalize]       (edits.json: alert changes the user asked for, written by Claude or exported from the preview)
 run.py check OUT_DIR
 run.py all IAC... --answers answers.yaml -o OUT_DIR [--approved]
                                                      (inventory + design + check; preview only unless --approved)
@@ -211,7 +211,7 @@ def cmd_learn(args) -> int:
     d = json.loads((out / "design.json").read_text())
     edits = json.loads(Path(args.edits).read_text())
     ov, changed, suggestions = learn.apply_edits(learn.load_overrides(out), edits, d, args.generalize)
-    (out / "overrides.yaml").write_text("# Your edits from the preview. Re-run design to apply them.\n" + generate.dump_yaml(ov))
+    (out / "overrides.yaml").write_text("# Your alert changes. Re-run design to apply them.\n" + generate.dump_yaml(ov))
     print(f"recorded {len(changed)} change(s) -> {out / 'overrides.yaml'}")
     for c in changed:
         print(f"  {c}")

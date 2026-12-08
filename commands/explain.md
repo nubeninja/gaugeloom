@@ -12,10 +12,11 @@ Explain from the gaugeloom design: $ARGUMENTS
    list them and ask which.
 3. Answer in plain language, from those files only:
    - what it measures (namespace, metric, statistic, dimensions) and why that signal matters here
-   - where the threshold came from (IaC value such as a timeout or allocated storage, an interview
-     answer, or a default marked "review after two weeks")
+   - where the threshold came from (`threshold_source` and `threshold_why`: an IaC value such as a
+     timeout or allocated storage, an interview answer, a confirmed document value, or a definition)
    - why it pages, tickets, sits on the dashboard only, or was skipped (budget, covered by an SLO,
      already alarmed in the IaC)
    - the responder's first action, and its AWS documentation source from `data/metric-map.yaml`
-4. If the user disagrees, say how to change it: edit it in the preview and run `/gaugeloom:learn`,
-   or change the answer that drives it. Never edit generated files by hand.
+4. If the user disagrees, offer to change it for them: tell them what you would change, and on a yes
+   apply it as the skill's `references/review.md` ("Changing an alert") describes, or change the answer
+   that drives it. Never edit generated files by hand.

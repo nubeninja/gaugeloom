@@ -7,6 +7,12 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+### Added
+
+- Pre-commit hooks (`.pre-commit-config.yaml`): file hygiene, ruff, gitleaks, zizmor, actionlint,
+  the repo rules, the example checks and the README diagram check on commit, and the tests on
+  push. CI runs them in a new `pre-commit hooks` job.
+
 ## [0.1.0-alpha.2] - 2026-12-07
 
 ### Added

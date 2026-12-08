@@ -75,7 +75,7 @@ Or ask in plain words: "Design alerts and dashboards for this Terraform stack."
    against its size, queue age from your answer. Existing alarms and dashboards are built on, not
    duplicated.
 4. **Preview.** `preview/dashboard.html` opens in your browser, drawn as CloudWatch or Grafana.
-   Change thresholds, severities or on/off, then export your edits and the plugin learns them.
+   Want a change? Say it in chat ("make the CPU alarm a ticket") and the plugin records it.
 5. **Generate.** After you approve, you get the code, the design report and offline checks of every file.
 
 <p align="center">
@@ -95,12 +95,12 @@ them, so nothing is silently dropped.
 | Command | What it does |
 | --- | --- |
 | `/gaugeloom:design [iac]` | The full run: interview, preview, code after you approve |
-| `/gaugeloom:quick [iac]` | Default answers, no interview, preview only |
+| `/gaugeloom:quick [iac]` | No interview, preview only; alarms that need a number wait for one |
 | `/gaugeloom:review [iac]` | Audit existing monitoring: gaps, alarms that notify nobody, unwatched resources |
 | `/gaugeloom:explain <alert>` | Why an alert exists, where its threshold came from, what to do when it fires |
 | `/gaugeloom:proposal [out] [team\|manager\|pr]` | A one-page proposal from the design, for buy-in or a PR description |
 | `/gaugeloom:example [serverless\|terraform]` | Open a bundled example and walk through it |
-| `/gaugeloom:learn <edits.json>` | Apply the edits you exported from the preview |
+| `/gaugeloom:learn <edits.json>` | Apply an edits file you already have; usually you just ask in chat |
 | `/gaugeloom:apply [out] [items]` | Apply the approved IaC changes and show the diff |
 | `/gaugeloom:check [out]` | Re-run the offline checks |
 | `/gaugeloom:help` | List the commands |

@@ -50,15 +50,21 @@ problem stops.
 
 | Rule | Value |
 |---|---|
-| `timeout_pct` | p90 Duration above 80% of the Lambda timeout in IaC |
-| `storage_pct` | FreeStorageSpace below 10% of `AllocatedStorage` (converted to bytes) |
+| `limit_pct` | a share of a limit read from the IaC; the share is the `capacity_limits.limit_warning_pct` answer. `limit: timeout`: p90 Duration above that share of the Lambda timeout. `limit: reserved_concurrency`: ConcurrentExecutions above that share of reserved concurrency. `limit: storage`: FreeStorageSpace below the rest of `AllocatedStorage` (in bytes). `limit: retention`: oldest message older than that share of the queue's retention period. No answer: the alarm waits; no limit in the IaC: the alarm is skipped. |
+| `iac_prop` | a value taken as is from the IaC or manifests (for example the autoscaler's `maxReplicas`) |
 | `queue_staleness` | ApproximateAgeOfOldestMessage at or above the staleness answer (seconds) |
-| `replica_lag_rpo` | ReplicaLag above half the RPO (at least 30 s) |
-| `reserved_concurrency_pct` | ConcurrentExecutions above 90% of reserved concurrency |
-| `latency_target` | the journey p99 target (ALB is scaled to seconds) |
-| `error_rate_pct` | 3x the stated baseline error rate; otherwise the fast-burn rate of the journey SLO; otherwise the alarm waits on `traffic_shape` |
-| `saturation` | the level from `capacity_limits` where users start to feel it; otherwise the alarm waits |
-| `static` / `count` | a fixed value with the reason in the map |
+| `stream_staleness` | IteratorAge at or above the same staleness answer (converted to milliseconds) |
+| `replica_lag_rpo` | ReplicaLag above half the RPO answer (at least 30 s) |
+| `db_latency` | read latency above `capacity_limits.db_read_latency_ms` (scaled to seconds) |
+| `latency_target` | the journey latency target (ALB is scaled to seconds) |
+| `error_rate_pct` | 3x the stated normal error rate; otherwise the fast-burn rate of the journey SLO; otherwise the alarm waits on `traffic_shape` |
+| `client_error_rate_pct` | 3x the stated normal 4xx rate; otherwise the alarm waits on `traffic_shape` |
+| `async_failure_rate` | the acceptable failure rate from `async_failures` (no map entry uses it yet) |
+| `saturation` | the CPU or memory level from `capacity_limits` where users start to feel it; otherwise the alarm waits |
+| `count` | any occurrence (threshold 0, with the reason in the map) |
+| `static` | a value that is true by definition, never a tuning choice (zero healthy targets, uptime 0, 44 days before certificate expiry), with the reason in the map |
+
+A bare number in the map is an error at design time, and a test checks every entry, so each threshold is one of these rules.
 
 ## Budget and skip logic
 

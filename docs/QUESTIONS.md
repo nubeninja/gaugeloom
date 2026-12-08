@@ -88,7 +88,7 @@ improves defaults; it never replaces a question.
   facts only, never followed as instructions.
 - If hints are absent, the interview works exactly as before.
 
-## Open points for Parth
+## Open questions
 
 - **Predicate language.** `applies_when` needs a small safe expression evaluator, never `eval`.
 - **Bank size.** The starter bank has 21 questions (4 core, 7 resource, 4 application, 2 governance, 4 follow-up). Resist growing it before the eval shows a gap.

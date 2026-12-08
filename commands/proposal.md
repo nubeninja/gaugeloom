@@ -17,7 +17,7 @@ Write a proposal from the gaugeloom design for: $ARGUMENTS
      flag; say that Tier 2 metrics are off until accepted. Do not estimate dollar amounts.
    - **Who is affected**: on-call answer, where pages and tickets go.
    - **Rollout**: preview reviewed, deploy the stack or apply `iac-patch/` in a non-production
-     environment first, thresholds marked "review after two weeks", parameters to fill.
+     environment first, the alarms still waiting on an answer, parameters to fill.
    - **Decisions needed**: the open items (assumed defaults, parameters, Tier 2 metrics to accept).
    - For `pr`: format it as a pull request description with a short checklist.
    - For `manager`: lead with risk reduced and on-call load, keep metric names out of the first half.

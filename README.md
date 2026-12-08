@@ -32,8 +32,8 @@ a first action for the person on call. It never touches your AWS account.
 - **Prometheus rules.** They run over YACE, with Alertmanager routing by severity.
 - **An IaC patch.** It's written in your own CloudFormation or Terraform style, and it fixes what
   you already have: an alarm that notifies nobody, logs kept forever, missing access logs.
-- **A preview page.** You can edit it before any code is written. It comes with a plain-language
-  catalog of every metric and alert.
+- **A preview page.** You review it before any code is written and ask in chat for changes. It
+  comes with a plain-language catalog of every metric and alert.
 
 ## Quick start
 
@@ -111,7 +111,7 @@ Output goes to `gaugeloom-out/` or the folder you name:
 
 | File | Contents |
 | --- | --- |
-| `preview/dashboard.html` | The editable preview, with sample data |
+| `preview/dashboard.html` | The preview, with sample data |
 | `observability-design.md` | Every alert with threshold, reason, first action and source; what was left out and why; risks found in the IaC; assumptions |
 | `cloudwatch/alarms.yaml` | One CloudFormation stack: alarms, composite SLO alarms, page and ticket SNS topics, dashboard |
 | `prometheus/` | `rules.yaml`, `yace.yaml`, `alertmanager.yaml` |
@@ -156,8 +156,8 @@ log group, so it shows `iac-patch/`).
   `aws_lb.web.arn_suffix`) and follow your repo's naming pattern. The only trace of the tool is
   a `MadeUsing = gaugeloom` tag.
 - **You see it before you deploy it.** A self-contained preview, drawn like CloudWatch or Grafana,
-  shows every panel and where each alert fires. Change thresholds, severities or on/off in the
-  page, and the plugin remembers what you changed.
+  shows every panel and where each alert fires. Ask in chat to change a threshold, a severity or
+  turn an alert off, and the plugin records the change and redraws the design.
 - **Four outputs, one design.** CloudWatch, Prometheus with YACE, Grafana and the IaC patch can't
   disagree with each other.
 - **No account access.** It works from files. You can run it on any repo without credentials.
@@ -204,14 +204,17 @@ $GL check out
 
 - Claude Code, and Python 3.10 or newer with PyYAML (`python3 -m pip install pyyaml`). The skill
   asks before installing anything.
-- Machine-readable IaC: a template, `cdk.out`, or `terraform show -json` output.
+- Machine-readable IaC: a template, `cdk.out`, `terraform show -json` output, or rendered
+  Kubernetes manifests.
 
 ## Limits
 
 - One region per run. Multi-region stacks are designed region by region.
-- Thresholds come from your IaC and answers, not from your metric history. Values without a
-  baseline are marked "review after two weeks".
-- Resources not yet covered: EKS, ElastiCache, Kinesis, CloudFront.
+- Thresholds come from your IaC, your answers and your docs, not from your metric history. An
+  alarm that needs a number nobody gave waits in the "waiting on you" list instead of guessing.
+- Kubernetes on EKS is covered through Container Insights alarms from rendered manifests; without
+  the Container Insights add-on CloudWatch has no node or pod metrics, so those alarms are skipped.
+- Resources not yet covered: ElastiCache, Kinesis Data Streams, CloudFront.
 - It never deploys or runs `apply`, asks before `terraform plan` or `cdk synth`, and never commits.
 
 ## Roadmap and feature requests

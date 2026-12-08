@@ -4,7 +4,7 @@
 
 ## At a glance
 
-- **Added** (item 1): 16 alarms, 2 SNS topics and 1 dashboard, all new. Nothing existing is changed by this item.
+- **Added** (item 1): 17 alarms, 2 SNS topics and 1 dashboard, all new. Nothing existing is changed by this item.
 - **Modified** (items 2.1 to 2.3): 3 changes to resources you already have. Each lists the attribute, what it is now and what it becomes.
 - Every new resource that supports tags carries `MadeUsing = gaugeloom`. No generated name, label or identifier contains the tool's name.
 
@@ -27,20 +27,21 @@ Copy `observability.tf` and `observability-dashboard.json.tftpl` into the module
 | SNS subscription | `(optional email)` | `aws_sns_topic_subscription.observability_email` | Only created when an alert email is set. |
 | CloudWatch dashboard | `prod-overview` | `aws_cloudwatch_dashboard.observability` | The graphs the designed alerts watch. Dashboards cannot be tagged in Terraform. |
 
-The 12 alerts (16 CloudWatch alarms: each SLO burn-rate alert is a composite alarm plus two child alarms):
+The 13 alerts (17 CloudWatch alarms: each SLO burn-rate alert is a composite alarm plus two child alarms):
 
 | Alert | Severity | Resource | Threshold |
 |---|---|---|---|
-| prod-db: storage running out | page | prod-db | 21474836480 |
+| prod-db: storage running out | page | prod-db | 42949672960 |
 | prod-web: no running tasks | page | prod-web | 1 |
-| Browse and buy: error budget burning 14.4x too fast | page | prod-web-alb | 1.44 |
+| Browse and buy: error budget burning 13.44x too fast | page | prod-web-alb | 1.344 |
 | Browse and buy: p99 latency above 800 ms | page | prod-web-alb | 0.8 |
 | prod-web-tg: no healthy targets | page | prod-web-tg | 1 |
 | prod-db: read latency high | ticket | prod-db | 0.02 |
-| prod-web: CPU saturated | ticket | prod-web | 70 |
-| prod-web: memory saturated | ticket | prod-web | 80 |
+| prod-web: CPU saturated | ticket | prod-web | 75 |
+| prod-web: memory saturated | ticket | prod-web | 85 |
 | prod-web-alb: connections rejected | ticket | prod-web-alb | 0 |
-| Browse and buy: error budget burning 6.0x too fast | ticket | prod-web-alb | 0.6 |
+| Browse and buy: error budget burning 5.6x too fast | ticket | prod-web-alb | 0.56 |
+| prod-web-alerts: failed deliveries not reaching the dead-letter queue | ticket | prod-web-alerts | 0 |
 | prod-web-alerts: notifications failing | ticket | prod-web-alerts | 0 |
 | prod-web-tg: unhealthy targets | ticket | prod-web-tg | 1 |
 

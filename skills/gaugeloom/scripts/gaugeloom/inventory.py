@@ -755,7 +755,9 @@ def _cfn_props(kind: str, props: dict, r: _CfnResolver, resources: dict) -> dict
         return {"min": _num(g("MinSize")), "max": _num(g("MaxSize"))}
     if kind == "apigw_v2_api":
         return {"protocol": g("ProtocolType", "HTTP")}
-    if kind in ("event_rule", "schedule"):
+    if kind == "schedule":
+        return {"schedule": g("ScheduleExpression"), "group": g("GroupName", "default")}
+    if kind == "event_rule":
         return {"schedule": g("ScheduleExpression")}
     if kind == "apigw_stage":
         return {
@@ -1420,7 +1422,9 @@ def _tf_props(kind: str, val, values: dict) -> dict:
         return {"min": _num(val("min_size")), "max": _num(val("max_size"))}
     if kind == "apigw_v2_api":
         return {"protocol": val("protocol_type", "HTTP")}
-    if kind in ("event_rule", "schedule"):
+    if kind == "schedule":
+        return {"schedule": val("schedule_expression"), "group": val("group_name", "default")}
+    if kind == "event_rule":
         return {"schedule": val("schedule_expression")}
     if kind == "sns_topic":
         return {"fifo": bool(val("fifo_topic", False))}
@@ -1556,6 +1560,9 @@ def _finish(inv: dict) -> dict:
                 r["rel"] == "async_config" and r["to"] == item["id"] for r in inv["relations"]
             )
             item["props"]["polls"] = sorted(r["from"] for r in triggers if r.get("mode") == "poll")
+            item["props"]["polls_stream"] = any(
+                r.get("mode") == "poll" and r["from"] in ids and ids[r["from"]]["kind"] == "dynamodb_table" for r in triggers
+            )
             item["props"]["scheduled"] = any(
                 r["from"] in ids and ids[r["from"]]["kind"] in ("event_rule", "schedule") and ids[r["from"]]["props"].get("schedule")
                 for r in triggers

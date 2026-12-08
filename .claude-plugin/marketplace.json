@@ -9,7 +9,11 @@
   "plugins": [
     {
       "name": "gaugeloom",
-      "source": "./",
+      "source": {
+        "source": "github",
+        "repo": "nubeninja/gaugeloom",
+        "ref": "v0.1.0-beta.1"
+      },
       "description": "IaC-driven observability design for AWS: dashboards, alerts and metric choices.",
       "category": "devops",
       "tags": [

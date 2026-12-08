@@ -7,7 +7,7 @@ from typing import Any
 from . import observability as obs
 
 ENTRY_KINDS = ("apigw_rest_api", "apigw_v2_api", "load_balancer")
-COMPUTE_KINDS = ("lambda_function", "ecs_service", "ec2_instance", "autoscaling_group", "eks_cluster")
+COMPUTE_KINDS = ("lambda_function", "ecs_service", "ec2_instance", "autoscaling_group", "eks_cluster", "k8s_workload")
 DB_KINDS = ("rds_instance", "rds_cluster", "dynamodb_table")
 
 
@@ -73,7 +73,7 @@ def recommend_platform(facts: dict[str, Any]) -> dict[str, Any]:
     return {"value": value, "label": label, "reason": reason, "suggestion": f"{label}, because {reason}", "notes": notes}
 
 
-def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
+def compute(inv: dict, app_hints: dict | None = None, evidence: list[dict] | None = None) -> dict[str, Any]:
     queues = [q for q in of_kind(inv, "sqs_queue") if not q["props"].get("is_dlq")]
     dbs = of_kind(inv, *DB_KINDS)
     relational = of_kind(inv, "rds_instance", "rds_cluster")
@@ -84,6 +84,7 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "has_relational_db": bool(relational),
         "multi_az": bool(relational) and all(r["props"].get("multi_az") for r in relational),
         "has_queue": bool(queues),
+        "has_stream_consumer": any(fn["props"].get("polls_stream") for fn in lambdas),
         "queue_has_dlq": any(q["props"].get("has_dlq") for q in queues),
         "queue_missing_dlq": any(not q["props"].get("has_dlq") for q in queues),
         "has_async_lambda": any(fn["props"].get("invoked_async") and not fn["props"].get("scheduled") for fn in lambdas),
@@ -92,7 +93,8 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "has_autoscaling": bool(of_kind(inv, "autoscaling_group", "scalable_target")),
         "has_public_entrypoint": bool(eps),
         "has_compute": bool(of_kind(inv, *COMPUTE_KINDS)),
-        "has_eks": bool(of_kind(inv, "eks_cluster")),
+        "has_eks": bool(of_kind(inv, "eks_cluster", "k8s_workload")),
+        "has_k8s_workloads": bool(of_kind(inv, "k8s_workload")),
         "has_amp": bool(of_kind(inv, "prometheus_workspace")),
         "has_amg": bool(of_kind(inv, "grafana_workspace")),
         "regions_count": max(1, len(inv.get("regions") or [])),
@@ -111,17 +113,24 @@ def compute(inv: dict, app_hints: dict | None = None) -> dict[str, Any]:
         "hint_services": (app_hints or {}).get("services", []),
     }
     facts["discovered"] = bool(inv["resources"])
+    facts["evidence"] = list(evidence or [])
     facts["platform"] = recommend_platform(facts)
     # Names per question subject, so a question names "orders-queue", not "your queue".
     facts["subjects"] = {
         "db": [r["label"] for r in dbs],
         "queue": [q["label"] for q in queues if q["props"].get("has_dlq")] or [q["label"] for q in queues],
-        "queue_all": [q["label"] for q in queues],
+        "queue_all": [q["label"] for q in queues] + [fn["label"] for fn in lambdas if fn["props"].get("polls_stream")],
         "dlq_parent": [q["label"] for q in queues if q["props"].get("has_dlq")],
         "async_lambda": [fn["label"] for fn in lambdas if fn["props"].get("invoked_async") and not fn["props"].get("scheduled")],
         "scheduled": [fn["label"] for fn in lambdas if fn["props"].get("scheduled")],
         "autoscaling": [r["label"].removesuffix("-scaling") for r in of_kind(inv, "autoscaling_group", "scalable_target")],
         "entrypoint": [e["label"] for e in eps],
         "existing_obs": obs.summary(inv),
+        "capacity": [
+            r["label"]
+            for r in of_kind(inv, *COMPUTE_KINDS, "rds_instance", "rds_cluster", "sqs_queue")
+            if (r["kind"] != "lambda_function" or r["props"].get("reserved_concurrency") or r["props"].get("timeout_s"))
+            and (r["kind"] != "k8s_workload" or r["props"].get("cpu_limit") or r["props"].get("memory_limit"))
+        ],
     }
     return facts

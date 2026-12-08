@@ -1,13 +1,18 @@
 """Release helper: keep the version in step across files, and turn CHANGELOG.md into release notes.
 
     python tools/release.py version              print the plugin version
-    python tools/release.py bump 0.2.0           set it everywhere and open a CHANGELOG section
-    python tools/release.py check v0.2.0         the tag matches every version and the CHANGELOG has it
+    python tools/release.py bump 0.2.0           set it everywhere, pin the marketplace to v0.2.0, open a CHANGELOG section
+    python tools/release.py check v0.2.0         the tag matches every version, the marketplace ref and the CHANGELOG
     python tools/release.py notes v0.2.0         print that CHANGELOG section (release notes)
 
 The version lives in three files: .claude-plugin/plugin.json (what Claude Code compares to decide
 whether an installed plugin is out of date), the SKILL.md frontmatter and pyproject.toml (PEP 440
 spelling, so 0.2.0-beta.1 is written 0.2.0b1). Standard library only.
+
+.claude-plugin/marketplace.json pins the plugin source to the release tag
+({"source": "github", "repo": "nubeninja/gaugeloom", "ref": "v0.2.0"}), so users install the
+tagged release and never an unreleased commit. `main` always equals the latest release (see
+docs/RELEASING.md), so the marketplace file users read from `main` names that release's tag.
 """
 
 from __future__ import annotations
@@ -20,12 +25,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_JSON = ROOT / ".claude-plugin" / "plugin.json"
+MARKETPLACE_JSON = ROOT / ".claude-plugin" / "marketplace.json"
 SKILL_MD = ROOT / "skills" / "gaugeloom" / "SKILL.md"
 PYPROJECT = ROOT / "pyproject.toml"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$")
 PEP440_PRE = {"alpha": "a", "beta": "b", "rc": "rc"}
+PLUGIN_NAME = "gaugeloom"
+REPO = "nubeninja/gaugeloom"
 
 
 def parse(version: str) -> re.Match:
@@ -49,6 +57,16 @@ def plugin_version() -> str:
     return json.loads(PLUGIN_JSON.read_text())["version"]
 
 
+def marketplace_source(version: str) -> dict:
+    """The marketplace plugin source for a release: this repo at tag v<version>."""
+    return {"source": "github", "repo": REPO, "ref": f"v{version}"}
+
+
+def marketplace_entry() -> dict | None:
+    market = json.loads(MARKETPLACE_JSON.read_text())
+    return next((p for p in market.get("plugins", []) if p.get("name") == PLUGIN_NAME), None)
+
+
 def skill_version() -> str | None:
     m = re.search(r"^version:\s*(\S+)\s*$", _frontmatter(SKILL_MD.read_text()), re.M)
     return m.group(1) if m else None
@@ -65,7 +83,7 @@ def _frontmatter(text: str) -> str:
 
 
 def version_problems() -> list[str]:
-    """Every way the three version fields disagree or are malformed."""
+    """Every way the version fields and the marketplace ref disagree or are malformed."""
     problems = []
     v = plugin_version()
     try:
@@ -76,6 +94,14 @@ def version_problems() -> list[str]:
         problems.append(f"SKILL.md version is {skill_version()!r}, plugin.json has {v!r}")
     if pyproject_version() != to_pep440(v):
         problems.append(f"pyproject.toml version is {pyproject_version()!r}, expected {to_pep440(v)!r} (PEP 440 of {v})")
+    entry = marketplace_entry()
+    if entry is None:
+        problems.append(f"marketplace.json does not list the plugin {PLUGIN_NAME!r}")
+    elif entry.get("source") != marketplace_source(v):
+        problems.append(
+            f"marketplace.json source is {json.dumps(entry.get('source'))}, expected {json.dumps(marketplace_source(v))}: "
+            f"run `python tools/release.py bump {v}`"
+        )
     return problems
 
 
@@ -104,7 +130,7 @@ def cmd_check(tag: str) -> int:
         print(f"error: {p}", file=sys.stderr)
     if not problems:
         print(
-            f"ok: {tag} matches plugin.json, SKILL.md, pyproject.toml and CHANGELOG.md ({'pre-release' if is_prerelease(version) else 'release'})"
+            f"ok: {tag} matches plugin.json, SKILL.md, pyproject.toml, the marketplace ref and CHANGELOG.md ({'pre-release' if is_prerelease(version) else 'release'})"
         )
     return 1 if problems else 0
 
@@ -127,13 +153,24 @@ def cmd_bump(version: str) -> int:
     SKILL_MD.write_text(re.sub(r"^version:\s*\S+\s*$", f"version: {version}", skill, count=1, flags=re.M))
     py = PYPROJECT.read_text()
     PYPROJECT.write_text(re.sub(r'^version\s*=\s*"[^"]+"', f'version = "{to_pep440(version)}"', py, count=1, flags=re.M))
+    market = json.loads(MARKETPLACE_JSON.read_text())
+    entry = next((p for p in market.get("plugins", []) if p.get("name") == PLUGIN_NAME), None)
+    if entry is None:
+        raise ValueError(f"marketplace.json does not list the plugin {PLUGIN_NAME!r}")
+    entry["source"] = marketplace_source(version)
+    MARKETPLACE_JSON.write_text(json.dumps(market, indent=2, ensure_ascii=False) + "\n")
     log = CHANGELOG.read_text()
     if f"## [{version}]" not in log:
         today = _dt.date.today().isoformat()
         log = log.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{version}] - {today}\n", 1)
         CHANGELOG.write_text(log)
-    print(f"version set to {version} (pyproject {to_pep440(version)}); the Unreleased notes now sit under [{version}].")
-    print("Review CHANGELOG.md, commit, then: git tag -s v" + version + " -m v" + version + " && git push origin v" + version)
+    print(
+        f"version set to {version} (pyproject {to_pep440(version)}), marketplace pinned to v{version}; the Unreleased notes now sit under [{version}]."
+    )
+    print(
+        f"Review CHANGELOG.md, commit on a release branch, merge it into main, then tag main at once "
+        f"(installs from main fail until the tag exists): git tag -s v{version} -m v{version} && git push origin v{version}"
+    )
     return 0
 
 

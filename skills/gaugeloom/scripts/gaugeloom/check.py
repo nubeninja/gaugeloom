@@ -71,8 +71,10 @@ def check_design(design: dict, mmap: dict) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: datapoints_to_alarm must be between 1 and evaluation_periods")
             if a.get("treat_missing_data", "notBreaching") not in TREAT:
                 errors.append(f"{where}: invalid treat_missing_data")
-        if a.get("needs_review"):
-            warnings.append(f"{where}: threshold needs review once a baseline exists ({a['threshold_why']})")
+        if a["type"] in ("metric", "ratio", "slo_burn") and not a.get("threshold_source") and not a.get("user_set"):
+            errors.append(f"{where}: threshold has no recorded source")
+    for x in design.get("waiting") or []:
+        warnings.append(f"{x['title']}: no alarm yet, it {x['why']} (question {x['needs']})")
     for d in design["dashboards"]:
         for m in d["metrics"]:
             if (d["namespace"], m["metric"]) not in known:

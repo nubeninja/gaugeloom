@@ -12,12 +12,12 @@ CloudWatch, Prometheus with YACE, and Grafana. It never calls AWS and never depl
 | Command | What it does |
 |---|---|
 | `/gaugeloom:design [iac]` | Full run: interview, preview, code after approval |
-| `/gaugeloom:quick [iac]` | Defaults, no interview, preview only |
+| `/gaugeloom:quick [iac]` | No interview, preview only; alarms that need a number wait |
 | `/gaugeloom:review [iac]` | Audit existing monitoring: gaps, broken alarms, risks |
 | `/gaugeloom:explain <alert>` | Why an alert exists and how its threshold was chosen |
 | `/gaugeloom:proposal [out] [audience]` | One-page proposal for a team, manager or PR |
 | `/gaugeloom:example [serverless\|terraform]` | Open a bundled example and walk through it |
-| `/gaugeloom:learn <edits.json>` | Apply edits made in the preview |
+| `/gaugeloom:learn <edits.json>` | Apply an edits file you already have (or just ask in chat) |
 | `/gaugeloom:apply [out] [items]` | Apply approved IaC changes, then show the diff |
 | `/gaugeloom:check [out]` | Re-run the offline checks |
 | `/gaugeloom:help` | This list |

@@ -29,8 +29,8 @@ Source: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load
 
 | Metric | Statistic | Signal | What it tells you | Alerted |
 |---|---|---|---|---|
-| `CPUUtilization` | Average | saturation | CPU used by the service's tasks as a percentage of the CPU reserved for them. | ticket: 70 |
-| `MemoryUtilization` | Average | saturation | Memory used by the service's tasks as a percentage of the memory reserved for them. | ticket: 80 |
+| `CPUUtilization` | Average | saturation | CPU used by the service's tasks as a percentage of the CPU reserved for them. | ticket: 75 |
+| `MemoryUtilization` | Average | saturation | Memory used by the service's tasks as a percentage of the memory reserved for them. | ticket: 85 |
 | `LiveTaskCount` | Minimum | traffic | Tasks of the service that are running. Zero means the service is down. | page: 1 |
 
 Source: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html
@@ -41,7 +41,7 @@ Source: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-me
 |---|---|---|---|---|
 | `CPUUtilization` | Average | saturation | Percentage of database instance CPU in use. | no (dashboard only) |
 | `DatabaseConnections` | Average | traffic | Client connections open to the database. | no (dashboard only) |
-| `FreeStorageSpace` | Minimum | saturation | Free storage left on the instance, in bytes. Running out stops writes. | page: 21474836480 |
+| `FreeStorageSpace` | Minimum | saturation | Free storage left on the instance, in bytes. Running out stops writes. | page: 42949672960 |
 | `FreeableMemory` | Average | saturation | Memory available to the database engine, in bytes. | no (dashboard only) |
 | `ReadLatency` | p90 | latency | Average time per disk read, in seconds. | ticket: 0.02 |
 | `WriteLatency` | p90 | latency | Average time per disk write, in seconds. | no (dashboard only) |
@@ -52,7 +52,11 @@ Source: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html
 
 | Metric | Statistic | Signal | What it tells you | Alerted |
 |---|---|---|---|---|
+| `NumberOfMessagesPublished` | Sum | traffic | Messages published to the topic. Producer traffic. | no (dashboard only) |
+| `NumberOfNotificationsDelivered` | Sum | traffic | Messages delivered to subscribers that accepted them. | no (dashboard only) |
 | `NumberOfNotificationsFailed` | Sum | errors | Messages SNS could not deliver to a subscriber after retries. | ticket: 0 |
+| `NumberOfNotificationsFilteredOut` | Sum | traffic | Messages rejected by subscription filter policies. Not an error, but a sudden change means a producer or filter changed. | no (dashboard only) |
+| `NumberOfNotificationsRedrivenToDlq` | Sum | errors | Failed deliveries moved to a subscription's dead-letter queue. | no (dashboard only) |
 
 Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
 
@@ -62,7 +66,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** page  
 - **Metric:** `AWS/RDS` `FreeStorageSpace` (Minimum), Free storage left on the instance, in bytes. Running out stops writes.  
-- **Fires when:** 21474836480 (10% of 200 GiB allocated in IaC)  
+- **Fires when:** 42949672960 (less than 20% of the 200 GiB allocated in the IaC is free (80% used, your limit answer)) - derived  
 - **Why it exists:** A full disk stops writes; this is a definite, imminent outage.  
 - **First action:** Increase allocated storage (no downtime on most engines) and find what grew.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
@@ -71,25 +75,25 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** page  
 - **Metric:** `AWS/ECS` `LiveTaskCount` (Minimum), Tasks of the service that are running. Zero means the service is down.  
-- **Fires when:** 1 (zero live tasks means the service is down)  
+- **Fires when:** 1 (zero live tasks means the service is down) - definition  
 - **Why it exists:** With no tasks, every request to the service fails.  
 - **First action:** Check the service events for failed task starts (image pull, health check, capacity) and the last deploy.  
 - **Source:** https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html
 
-### Browse and buy: error budget burning 14.4x too fast
+### Browse and buy: error budget burning 13.44x too fast
 
 - **Severity:** page  
 - **Signal:** SLO error-budget burn rate (composite of a long and a short window)  
-- **Fires when:** 1.44 (error ratio above 1.44% in both the 1h and 5m windows spends 2% of a 30-day budget in 1 hour for a 99.9% SLO)  
-- **Why it exists:** Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.  
-- **First action:** Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.  
+- **Fires when:** 1.344 (error ratio above 1.344% in both the 1h and 5m windows spends 2% of a 28-day budget in 1 hour for a 99.9% SLO) - derived  
+- **Why it exists:** Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget.  
+- **First action:** Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy).  
 - **Source:** https://sre.google/workbook/alerting-on-slos/
 
 ### Browse and buy: p99 latency above 800 ms
 
 - **Severity:** page  
 - **Metric:** `AWS/ApplicationELB` `TargetResponseTime` (p99), Time from the request leaving the load balancer to the target's response headers, in seconds.  
-- **Fires when:** 0.8 (your p99 target of 800 ms for 15 minutes)  
+- **Fires when:** 0.8 (your target: 99% of requests under 800 ms, held for 15 minutes) - answer  
 - **Why it exists:** Users of 'Browse and buy' wait longer than the target you set.  
 - **First action:** Compare with the last deploy and the downstream latency panels (database, functions) to find the slow hop.  
 - **Source:** https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
@@ -98,7 +102,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** page  
 - **Metric:** `AWS/ApplicationELB` `HealthyHostCount` (Minimum), Targets passing health checks in the target group.  
-- **Fires when:** 1 (zero healthy targets for 2 minutes is an outage)  
+- **Fires when:** 1 (zero healthy targets for 2 minutes is an outage) - definition  
 - **Why it exists:** Every request to this target group fails.  
 - **First action:** Check the service's tasks or instances and their health-check endpoint; roll back a bad deploy.  
 - **Source:** https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
@@ -107,7 +111,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** ticket  
 - **Metric:** `AWS/RDS` `ReadLatency` (p90), Average time per disk read, in seconds.  
-- **Fires when:** 0.02 (20 ms per read I/O (metric unit is seconds); AWS calls this likely worth investigating) - review after two weeks of data  
+- **Fires when:** 0.02 (20 ms per read, your answer) - answer  
 - **Why it exists:** Slow storage reads make every query slow.  
 - **First action:** Check IOPS and throughput limits for the volume type and the queries driving reads.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
@@ -116,7 +120,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** ticket  
 - **Metric:** `AWS/ECS` `CPUUtilization` (Average), CPU used by the service's tasks as a percentage of the CPU reserved for them.  
-- **Fires when:** 70 (70% so scaling has headroom for a 3x peak)  
+- **Fires when:** 75 (75% cpu, where you said users start to feel it) - answer  
 - **Why it exists:** CPU saturation slows every request before autoscaling catches up.  
 - **First action:** Check whether autoscaling is at max; raise max capacity or task CPU.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
@@ -125,7 +129,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** ticket  
 - **Metric:** `AWS/ECS` `MemoryUtilization` (Average), Memory used by the service's tasks as a percentage of the memory reserved for them.  
-- **Fires when:** 80 (80% so scaling has headroom for a 3x peak)  
+- **Fires when:** 85 (85% memory, where you said users start to feel it) - answer  
 - **Why it exists:** Tasks over their memory limit are killed and restarted.  
 - **First action:** Look for a leak after the last deploy; raise task memory if usage is legitimate.  
 - **Source:** https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
@@ -134,25 +138,34 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** ticket  
 - **Metric:** `AWS/ApplicationELB` `RejectedConnectionCount` (Sum), Connections rejected because the load balancer hit its connection limit.  
-- **Fires when:** 0 (any rejected connection on 3 of 5 minutes)  
+- **Fires when:** 0 (any rejected connection on 3 of 5 minutes) - definition  
 - **Why it exists:** The load balancer hit its connection limit and turned users away.  
 - **First action:** Check for a traffic spike or slow targets holding connections open.  
 - **Source:** https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
 
-### Browse and buy: error budget burning 6.0x too fast
+### Browse and buy: error budget burning 5.6x too fast
 
 - **Severity:** ticket  
 - **Signal:** SLO error-budget burn rate (composite of a long and a short window)  
-- **Fires when:** 0.6 (error ratio above 0.6% in both the 6h and 30m windows spends 5% of a 30-day budget in 6 hours for a 99.9% SLO)  
-- **Why it exists:** Users of 'Browse and buy' are getting errors fast enough to exhaust the monthly error budget.  
-- **First action:** Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.  
+- **Fires when:** 0.56 (error ratio above 0.56% in both the 6h and 30m windows spends 5% of a 28-day budget in 6 hours for a 99.9% SLO) - derived  
+- **Why it exists:** Users of 'Browse and buy' are getting errors fast enough to exhaust the error budget.  
+- **First action:** Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row. If the budget is spent, freeze feature deploys until it recovers (your error budget policy).  
 - **Source:** https://sre.google/workbook/alerting-on-slos/
+
+### prod-web-alerts: failed deliveries not reaching the dead-letter queue
+
+- **Severity:** ticket  
+- **Metric:** `AWS/SNS` `NumberOfNotificationsFailedToRedriveToDlq` (Sum), Failed deliveries that could not be moved to the dead-letter queue, and so are lost.  
+- **Fires when:** 0 (a failed message that could not be parked is lost) - definition  
+- **Why it exists:** Messages that failed delivery could not be moved to the subscription's dead-letter queue, so they are gone.  
+- **First action:** Check the DLQ's access policy allows the topic to send, and that the queue still exists.  
+- **Source:** https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
 
 ### prod-web-alerts: notifications failing
 
 - **Severity:** ticket  
 - **Metric:** `AWS/SNS` `NumberOfNotificationsFailed` (Sum), Messages SNS could not deliver to a subscriber after retries.  
-- **Fires when:** 0 (any failed delivery)  
+- **Fires when:** 0 (any failed delivery) - definition  
 - **Why it exists:** Subscribers, possibly including your alerting, are missing messages.  
 - **First action:** Check the failing subscription's endpoint and the topic's delivery logs.  
 - **Source:** https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
@@ -161,7 +174,7 @@ Source: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatc
 
 - **Severity:** ticket  
 - **Metric:** `AWS/ApplicationELB` `UnHealthyHostCount` (Maximum), Targets failing health checks in the target group.  
-- **Fires when:** 1 (at least one target unhealthy for 10 minutes)  
+- **Fires when:** 1 (a target unhealthy for 10 minutes has not recovered on its own) - definition  
 - **Why it exists:** Reduced capacity; the next failure may become an outage.  
 - **First action:** Look at why targets fail health checks (crash loop, slow start, dependency).  
 - **Source:** https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html

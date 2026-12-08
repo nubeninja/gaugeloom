@@ -477,12 +477,30 @@
     {
       "type": "metric",
       "properties": {
-        "title": "prod-web-alerts: errors",
+        "title": "prod-web-alerts: traffic",
         "region": "${observability_region}",
         "metrics": [
           [
             "AWS/SNS",
-            "NumberOfNotificationsFailed",
+            "NumberOfMessagesPublished",
+            "TopicName",
+            "prod-web-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsDelivered",
+            "TopicName",
+            "prod-web-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsFilteredOut",
             "TopicName",
             "prod-web-alerts",
             {
@@ -494,6 +512,39 @@
         "period": 60
       },
       "x": 0,
+      "y": 42,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "prod-web-alerts: errors",
+        "region": "${observability_region}",
+        "metrics": [
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsFailed",
+            "TopicName",
+            "prod-web-alerts",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "AWS/SNS",
+            "NumberOfNotificationsRedrivenToDlq",
+            "TopicName",
+            "prod-web-alerts",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "period": 60
+      },
+      "x": 8,
       "y": 42,
       "width": 8,
       "height": 6

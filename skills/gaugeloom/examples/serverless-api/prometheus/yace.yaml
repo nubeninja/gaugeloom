@@ -65,6 +65,12 @@ discovery:
     - name: Invocations
       statistics:
       - Sum
+    - name: InvocationsSentToDlq
+      statistics:
+      - Sum
+    - name: ThrottledRules
+      statistics:
+      - Sum
     searchTags:
     - key: Environment
       value: prod
@@ -74,6 +80,9 @@ discovery:
     period: 60
     length: 300
     metrics:
+    - name: AsyncEventAge
+      statistics:
+      - Maximum
     - name: AsyncEventsDropped
       statistics:
       - Sum
@@ -102,7 +111,19 @@ discovery:
     period: 60
     length: 300
     metrics:
+    - name: NumberOfMessagesPublished
+      statistics:
+      - Sum
+    - name: NumberOfNotificationsDelivered
+      statistics:
+      - Sum
     - name: NumberOfNotificationsFailed
+      statistics:
+      - Sum
+    - name: NumberOfNotificationsFilteredOut
+      statistics:
+      - Sum
+    - name: NumberOfNotificationsRedrivenToDlq
       statistics:
       - Sum
     searchTags:
@@ -115,6 +136,9 @@ discovery:
     length: 300
     metrics:
     - name: ApproximateAgeOfOldestMessage
+      statistics:
+      - Maximum
+    - name: ApproximateNumberOfMessagesNotVisible
       statistics:
       - Maximum
     - name: ApproximateNumberOfMessagesVisible

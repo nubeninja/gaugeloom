@@ -5,6 +5,7 @@ Everything here is deterministic. Generators only render the design; checks only
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,9 @@ PROM_REGEX = {
 }
 
 
+SLO_WINDOW_DAYS = {"rolling_28d": 28, "rolling_30d": 30, "calendar_month": 30}
+
+
 def schedule_period(expr: Any) -> int:
     """Seconds between runs for rate(); cron() is treated as at most daily."""
     m = re.match(r"rate\((\d+)\s+(minute|minutes|hour|hours|day|days)\)", str(expr or ""))
@@ -104,6 +108,7 @@ class Designer:
         self.notes: list[str] = []
         self.assumptions: list[str] = list(self.answers.get("_assumed", []))
         self.existing_matches: list[dict] = []
+        self.waiting: list[dict] = []
 
     # ---- policy from answers ----
 
@@ -207,65 +212,197 @@ class Designer:
 
     # ---- thresholds ----
 
-    def threshold(self, res: dict, alarm: dict) -> tuple[float | None, str, bool]:
-        """Return (value, explanation, needs_review)."""
+    def answer_for(self, qid: str, key: str | None, res: dict | None = None) -> Any:
+        """An answer, per resource when the user gave one (a map of resource label to answer), else the shared one."""
+        ans = self.answers.get(qid)
+        if isinstance(ans, dict) and res is not None:
+            per = ans.get(res["label"]) if res["label"] in ans else ans.get(res.get("name") or "")
+            if per is not None:
+                ans = per
+        if key is None:
+            return ans
+        return ans.get(key) if isinstance(ans, dict) else None
+
+    def cited(self, qid: str) -> str:
+        """Where an answer came from when it was confirmed from a project document (answers._sources)."""
+        src = (self.answers.get("_sources") or {}).get(qid)
+        return f", from {src}" if src else ""
+
+    def threshold(self, res: dict, alarm: dict) -> tuple[float | None, str, str, str | None]:
+        """Return (value, explanation, source, needs).
+
+        source is iac | answer | evidence | derived | definition. Nothing is guessed: when the answer a
+        rule needs is missing, value is None and needs names the question that would unlock the alarm."""
         t = alarm["threshold"]
         if not isinstance(t, dict):
-            return float(t), f"static {t}", False
+            raise ValueError(f"{res['kind']}/{alarm['id']}: bare threshold numbers are not allowed; use a rule")
         rule = t.get("rule")
         p = res["props"]
+
+        def src(qid: str) -> str:
+            return "evidence" if (self.answers.get("_sources") or {}).get(qid) else "answer"
+
         if rule == "static":
-            return float(t["value"]), t.get("why", f"static {t['value']}"), bool(t.get("review", False))
-        if rule == "queue_staleness":
-            ans = self.answers.get("queue_staleness", {"seconds": 300})
-            secs = ans.get(res["label"], ans.get("seconds", 300)) if isinstance(ans, dict) else ans
-            return float(secs), f"oldest message older than {secs}s (your staleness answer)", False
-        if rule == "timeout_pct":
-            timeout = p.get("timeout_s") or 3
-            val = round(float(timeout) * 1000 * t.get("pct", 0.8))
-            return float(val), f"{int(t.get('pct', 0.8) * 100)}% of the {timeout}s timeout configured in IaC", False
-        if rule == "reserved_concurrency_pct":
-            rc = p.get("reserved_concurrency")
-            if not rc:
-                return None, "no reserved concurrency", False
-            return float(int(rc * t.get("pct", 0.9))), f"{int(t.get('pct', 0.9) * 100)}% of reserved concurrency {rc}", False
-        if rule == "storage_pct":
-            gb = p.get("allocated_storage_gb")
-            if not isinstance(gb, (int, float)):
-                return float(t.get("fallback_bytes", 10 * 1024**3)), "10 GiB (allocated storage unknown)", True
-            val = gb * 1024**3 * t.get("pct", 0.1)
-            return float(int(val)), f"{int(t.get('pct', 0.1) * 100)}% of {gb} GiB allocated in IaC", False
-        if rule == "replica_lag_rpo":
-            rpo_min = _get(self.answers, "rto_rpo.rpo_minutes", 15)
-            val = max(30, int(rpo_min * 60 * 0.5))
-            return float(val), f"half of the {rpo_min}-minute RPO", False
-        if rule == "error_rate_pct":
-            base = _get(self.answers, "traffic_shape.error_rate_pct")
-            if base is not None:
-                return float(max(base * 3, 1)), f"3x your stated baseline error rate {base}%", False
-            default = t.get("default", 5 if self.criticality == "low" else 2)
-            return float(default), f"{default}% (baseline unknown)", True
-        if rule == "async_failure_rate":
-            pct = _get(self.answers, "async_failures.failure_rate_pct", 1)
-            return float(pct), f"{pct}% failure rate (your answer)", False
-        if rule == "latency_target":
-            ms = self._journey_latency(res) or t.get("default_ms", 1000)
-            scale = t.get("scale", 1)
-            return float(ms * scale), f"p99 latency target {ms} ms from your journeys answer", self._journey_latency(res) is None
-        if rule == "saturation":
-            pct = t.get("pct", 80)
-            peak = _get(self.answers, "scaling_headroom.peak_multiplier")
-            if peak and peak >= 3:
-                pct = t.get("pct_high_peak", 70)
-            return float(pct), f"{pct}% so scaling has headroom for a {peak or 'unknown'}x peak", peak is None
+            if t.get("basis") != "definition":
+                raise ValueError(f"{res['kind']}/{alarm['id']}: a static threshold must be a definition")
+            return float(t["value"]), t["why"], "definition", None
+        if rule == "iac_prop":
+            v = p.get(t["prop"])
+            if not isinstance(v, (int, float)) or isinstance(v, bool):
+                return None, f"{t['prop']} (not readable from the IaC or manifests)", "", None
+            return float(v), f"{v}, the {t.get('why') or t['prop']}", "iac", None
         if rule == "count":
-            return float(t.get("value", 0)), t.get("why", "any occurrence"), False
+            return float(t.get("value", 0)), t.get("why", "any occurrence"), "definition", None
+        if rule == "queue_staleness":
+            secs = self.answer_for("queue_staleness", "seconds", res)
+            if secs is None and isinstance(self.answers.get("queue_staleness"), (int, float)):
+                secs = self.answers["queue_staleness"]
+            if secs is None:
+                return None, "how old a message may get before someone notices", "", "queue_staleness"
+            return (
+                float(secs),
+                f"oldest message older than {secs}s (your staleness answer{self.cited('queue_staleness')})",
+                src("queue_staleness"),
+                None,
+            )
+        if rule == "stream_staleness":
+            secs = self.answer_for("queue_staleness", "seconds", res)
+            if secs is None:
+                return None, "how far behind its stream the function may fall", "", "queue_staleness"
+            return (
+                float(secs) * 1000,
+                f"records older than {secs}s (your staleness answer{self.cited('queue_staleness')})",
+                src("queue_staleness"),
+                None,
+            )
+        if rule == "limit_pct":
+            pct = self.answer_for("capacity_limits", "limit_warning_pct", res)
+            limit = t["limit"]
+            if limit == "timeout":
+                timeout = p.get("timeout_s")
+                if not isinstance(timeout, (int, float)):
+                    return None, "the function timeout (not readable from the IaC)", "", None
+                if pct is None:
+                    return None, "how close to the timeout to warn", "", "capacity_limits"
+                val = round(float(timeout) * 1000 * pct / 100)
+                return (
+                    float(val),
+                    f"{pct}% of the {timeout}s timeout in the IaC (your limit answer{self.cited('capacity_limits')})",
+                    "derived",
+                    None,
+                )
+            if limit == "reserved_concurrency":
+                rc = p.get("reserved_concurrency")
+                if not rc:
+                    return None, "no reserved concurrency", "", None
+                if pct is None:
+                    return None, "how close to reserved concurrency to warn", "", "capacity_limits"
+                return float(int(rc * pct / 100)), f"{pct}% of reserved concurrency {rc} from the IaC", "derived", None
+            if limit == "storage":
+                gb = p.get("allocated_storage_gb")
+                if not isinstance(gb, (int, float)):
+                    return None, "allocated storage (not readable from the IaC)", "", None
+                if pct is None:
+                    return None, "how full the disk may get before a warning", "", "capacity_limits"
+                free = max(0.0, 100 - float(pct))
+                return (
+                    float(int(gb * 1024**3 * free / 100)),
+                    f"less than {free:g}% of the {gb} GiB allocated in the IaC is free ({pct}% used, your limit answer)",
+                    "derived",
+                    None,
+                )
+            if limit == "retention":
+                ret = p.get("retention_s")
+                if not isinstance(ret, (int, float)):
+                    return None, "the queue's retention period (not readable from the IaC)", "", None
+                if pct is None:
+                    return None, "how close to the retention period to warn", "", "capacity_limits"
+                return (
+                    float(int(ret * pct / 100)),
+                    f"{pct}% of the {int(ret)}s retention period in the IaC (messages are deleted after it)",
+                    "derived",
+                    None,
+                )
+            raise ValueError(f"unknown limit {limit}")
+        if rule == "saturation":
+            key = f"{t['resource']}_pct"
+            pct = self.answer_for("capacity_limits", key, res)
+            if pct is None:
+                return None, f"the {t['resource']} level where users start to feel it", "", "capacity_limits"
+            return (
+                float(pct),
+                f"{pct}% {t['resource']}, where you said users start to feel it{self.cited('capacity_limits')}",
+                src("capacity_limits"),
+                None,
+            )
+        if rule == "db_latency":
+            ms = self.answer_for("capacity_limits", "db_read_latency_ms", res)
+            if ms is None:
+                return None, "the read latency that is too slow for this database", "", "capacity_limits"
+            return (
+                float(ms) * t.get("scale", 1),
+                f"{ms} ms per read, your answer{self.cited('capacity_limits')}",
+                src("capacity_limits"),
+                None,
+            )
+        if rule == "replica_lag_rpo":
+            rpo_min = self.answer_for("rto_rpo", "rpo_minutes", res)
+            if rpo_min is None:
+                return None, "how much data you can lose (RPO)", "", "rto_rpo"
+            val = max(30, int(rpo_min * 60 * 0.5))
+            return float(val), f"half of the {rpo_min}-minute RPO, so lag is caught before it exceeds it", "derived", None
+        if rule in ("error_rate_pct", "client_error_rate_pct"):
+            scale = float(t.get("scale", 1))
+            key = "error_rate_pct" if rule == "error_rate_pct" else "client_error_rate_pct"
+            base = self.answer_for("traffic_shape", key, res)
+            if base is not None:
+                val = max(float(base) * 3, 0.1)
+                return (
+                    round(val * scale, 6),
+                    f"3x your normal {'error' if key == 'error_rate_pct' else 'client error'} rate of {base}%",
+                    "derived",
+                    None,
+                )
+            if rule == "error_rate_pct":
+                slo = self.slo_for(res)
+                if slo:
+                    budget = 100.0 - slo
+                    val = round(BURN_RATES[0]["factor"] * budget * self.window_scale(), 4)
+                    return round(val * scale, 6), f"the fast burn rate of your {slo}% SLO", "derived", None
+            what = "normal error rate" if key == "error_rate_pct" else "normal client (4xx) error rate"
+            return None, f"your {what} or an availability SLO", "", "traffic_shape"
+        if rule == "async_failure_rate":
+            pct = self.answer_for("async_failures", "failure_rate_pct", res)
+            if pct is None:
+                return None, "the acceptable failure rate", "", "async_failures"
+            return float(pct), f"{pct}% failure rate (your answer{self.cited('async_failures')})", src("async_failures"), None
+        if rule == "latency_target":
+            ms = self._journey_latency(res)
+            if ms is None:
+                return None, "a latency target for this entry point", "", "journeys"
+            return float(ms) * float(t.get("scale", 1)), f"latency target {ms} ms from your SLO answer", "answer", None
         raise ValueError(f"unknown threshold rule {rule}")
+
+    def window_days(self) -> int:
+        return SLO_WINDOW_DAYS.get(str(self.answers.get("slo_window") or ""), 30)
+
+    def window_scale(self) -> float:
+        """Burn-rate factors are defined for a 30-day window; a shorter window spends the same share faster."""
+        return self.window_days() / 30
+
+    def slo_for(self, res: dict) -> float | None:
+        """The availability SLO of a journey on this resource, or on the API that routes to it."""
+        labels = {res["label"], res.get("name")}
+        apis = {self.ids[rt["api"]]["label"] for rt in self.inv["routes"] if rt.get("target") == res["id"] and rt["api"] in self.ids}
+        for j in self.answers.get("journeys") or []:
+            if j.get("availability_pct") is not None and (j.get("entrypoint") in labels or j.get("entrypoint") in apis):
+                return float(j["availability_pct"])
+        return None
 
     def _journey_latency(self, res: dict) -> float | None:
         for j in self.answers.get("journeys") or []:
             if j.get("entrypoint") in (res["label"], res["name"]):
-                return j.get("latency_p99_ms")
+                return j.get("latency_ms", j.get("latency_p99_ms"))
         return None
 
     # ---- windows ----
@@ -286,8 +423,9 @@ class Designer:
         shape = _get(self.answers, "traffic_shape.shape", "steady")
         if shape == "spiky" and alarm.get("signal") in ("errors", "latency") and evals >= 3:
             dta = max(1, int(round(evals * 0.6)))
-        if alarm.get("rto_bound"):
-            rto_s = _get(self.answers, "rto_rpo.rto_minutes", 60) * 60
+        rto_min = _get(self.answers, "rto_rpo.rto_minutes")
+        if alarm.get("rto_bound") and rto_min is not None:
+            rto_s = rto_min * 60
             max_window = max(300, rto_s // 4)
             while period * evals > max_window and evals > 1:
                 evals -= 1
@@ -314,6 +452,7 @@ class Designer:
         for r in watched:
             same_kind[(r["kind"], r["label"])] = same_kind.get((r["kind"], r["label"]), 0) + 1
 
+        seen_metric: dict[tuple, tuple[str, str]] = {}
         for res in self.inv["resources"]:
             spec = self.mmap["kinds"].get(res["kind"])
             if not spec:
@@ -353,7 +492,7 @@ class Designer:
                             "why": "an alarm on this metric already exists in your IaC",
                         }
                     )
-                    value, why, _ = self.threshold(res, alarm)
+                    value, why, _, _ = self.threshold(res, alarm)
                     self.existing_matches.append(
                         {"existing": existing[key], "resource": res, "alarm": alarm, "threshold": value, "threshold_why": why}
                     )
@@ -381,9 +520,42 @@ class Designer:
                         }
                     )
                     continue
-                value, why, review = self.threshold(res, alarm)
+                value, why, source, needs = self.threshold(res, alarm)
                 if value is None:
+                    if needs:
+                        self.waiting.append(
+                            {
+                                "resource": res["label"],
+                                "resource_id": res["id"],
+                                "alarm": alarm["id"],
+                                "title": alarm["title"].format(resource=res["label"]),
+                                "metric": alarm["metric"],
+                                "needs": needs,
+                                "why": f"needs {why}",
+                            }
+                        )
                     continue
+                # Two resources can share one metric series (schedules in one EventBridge Scheduler group): alarm it once.
+                concrete = all(v.get("value") and not v.get("param") for v in dims.values())
+                same = (
+                    res.get("unit"),
+                    spec["namespace"],
+                    alarm["metric"],
+                    json.dumps({k: v.get("value") for k, v in dims.items()}, sort_keys=True),
+                )
+                if concrete and same in seen_metric and seen_metric[same][0] != res["id"]:
+                    skipped.append(
+                        {
+                            "resource": res["label"],
+                            "alarm": alarm["id"],
+                            "metric": alarm["metric"],
+                            "resource_id": res["id"],
+                            "why": f"shares the same metric and dimensions with {seen_metric[same][1]}, which already alarms on it",
+                        }
+                    )
+                    continue
+                if concrete:
+                    seen_metric.setdefault(same, (res["id"], res["label"]))
                 severity = alarm.get("severity", "ticket")
                 if alarm["id"] == "dlq_depth" or alarm.get("severity_from") == "dlq_owner":
                     severity = self.answers.get("dlq_owner", "ticket")
@@ -439,7 +611,8 @@ class Designer:
                         "comparison": alarm["comparison"],
                         "threshold": value,
                         "threshold_why": why,
-                        "needs_review": review,
+                        "threshold_source": source,
+                        "needs_review": False,
                         "treat_missing_data": alarm.get("treat_missing_data", "notBreaching"),
                         "severity": severity,
                         "class": alarm.get("class", "cause"),
@@ -494,9 +667,11 @@ class Designer:
             "overrides": self.overrides,
             "grafana_datasource": _get(self.answers, "tooling.grafana_datasource", "cloudwatch"),
             "notify": _get(self.answers, "tooling.notify", [{"type": "email", "target": None}]),
-            "journeys": journeys,
+            "journeys": [j for j in journeys if j["availability_pct"] is not None],
+            "service_levels": self.service_levels(),
             "alerts": kept,
             "dropped_for_budget": dropped,
+            "waiting": self.waiting,
             "skipped": skipped,
             "dashboards": dashboards,
             "groups": [{k: g.get(k, "") for k in ("id", "title", "sub")} for g in self.display.get("groups") or []],
@@ -693,73 +868,110 @@ class Designer:
                     "kind": res["kind"],
                     "namespace": spec["namespace"],
                     "dims": self.dims(res, spec),
-                    "availability_pct": float(j.get("availability_pct", 99.9)),
-                    "latency_p99_ms": j.get("latency_p99_ms"),
+                    "availability_pct": float(j["availability_pct"]) if j.get("availability_pct") is not None else None,
+                    "latency_ms": j.get("latency_ms", j.get("latency_p99_ms")),
+                    "latency_pct": j.get("latency_pct", 99 if j.get("latency_p99_ms") is not None else None),
+                    "latency_stat": f"p{float(j.get('latency_pct') or 99):g}",
                     "routes": j.get("routes") or [],
                     "slo": slo,
                 }
             )
         return out
 
+    def burn_severity(self, base: str) -> str:
+        policy = self.answers.get("error_budget_policy")
+        if policy == "report_only":
+            base = "ticket"
+        sev = self.route(base, "errors")
+        if self.criticality == "low" and sev == "page":
+            sev = "ticket"
+        return sev
+
     def slo_alerts(self) -> list[dict]:
         alerts = []
+        days = self.window_days()
+        scale = self.window_scale()
+        freeze = (
+            " If the budget is spent, freeze feature deploys until it recovers (your error budget policy)."
+            if self.answers.get("error_budget_policy") == "freeze_deploys"
+            else ""
+        )
         for j in self.journeys():
-            budget = (100.0 - j["availability_pct"]) / 100.0
-            for br in BURN_RATES:
-                threshold = round(br["factor"] * budget * 100, 4)
-                sev = self.route(br["severity"], "errors")
-                if self.criticality == "low" and sev == "page":
-                    sev = "ticket"
-                alerts.append(
+            if j["availability_pct"] is None:
+                self.waiting.append(
                     {
-                        "id": f"{_slug(j['resource'])}-slo-burn-{'fast' if br['severity'] == 'page' else 'slow'}",
-                        "title": f"{j['name']}: error budget burning {br['factor']}x too fast",
                         "resource": j["resource"],
                         "resource_id": j["resource_id"],
-                        "kind": j["kind"],
-                        "type": "slo_burn",
-                        "namespace": j["namespace"],
-                        "dims": j["dims"],
-                        "slo": j["slo"],
-                        "availability_pct": j["availability_pct"],
-                        "long_window_s": br["long_s"],
-                        "short_window_s": br["short_s"],
-                        "burn_factor": br["factor"],
-                        "threshold": threshold,
-                        "threshold_why": f"error ratio above {threshold}% in both the {br['long_s'] // 3600}h and {br['short_s'] // 60}m windows "
-                        f"spends {br['budget_spent']} for a {j['availability_pct']}% SLO",
-                        "needs_review": False,
-                        "comparison": "GreaterThanThreshold",
-                        "severity": sev,
-                        "class": "symptom",
-                        "signal": "errors",
-                        "priority": 0,
-                        "reason": f"Users of '{j['name']}' are getting errors fast enough to exhaust the monthly error budget.",
-                        "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row.",
-                        "source": "https://sre.google/workbook/alerting-on-slos/",
-                        "aws_recommended": False,
+                        "alarm": "slo_burn",
+                        "title": f"{j['name']}: error budget burn",
+                        "metric": None,
+                        "needs": "journeys",
+                        "why": "needs an availability SLO for this journey",
                     }
                 )
-            if j.get("latency_p99_ms") and j["slo"].get("latency_metric"):
+            else:
+                budget = (100.0 - j["availability_pct"]) / 100.0
+                for br in BURN_RATES:
+                    factor = round(br["factor"] * scale, 2)
+                    threshold = round(factor * budget * 100, 4)
+                    sev = self.burn_severity(br["severity"])
+                    spent = "2%" if br["severity"] == "page" else "5%"
+                    hours = br["long_s"] // 3600
+                    alerts.append(
+                        {
+                            "id": f"{_slug(j['resource'])}-slo-burn-{'fast' if br['severity'] == 'page' else 'slow'}",
+                            "title": f"{j['name']}: error budget burning {factor}x too fast",
+                            "resource": j["resource"],
+                            "resource_id": j["resource_id"],
+                            "kind": j["kind"],
+                            "type": "slo_burn",
+                            "namespace": j["namespace"],
+                            "dims": j["dims"],
+                            "slo": j["slo"],
+                            "availability_pct": j["availability_pct"],
+                            "long_window_s": br["long_s"],
+                            "short_window_s": br["short_s"],
+                            "burn_factor": factor,
+                            "threshold": threshold,
+                            "threshold_why": f"error ratio above {threshold}% in both the {hours}h and {br['short_s'] // 60}m windows "
+                            f"spends {spent} of a {days}-day budget in {hours} hour{'s' if hours > 1 else ''} for a {j['availability_pct']}% SLO",
+                            "threshold_source": "derived",
+                            "needs_review": False,
+                            "comparison": "GreaterThanThreshold",
+                            "severity": sev,
+                            "class": "symptom",
+                            "signal": "errors",
+                            "priority": 0,
+                            "reason": f"Users of '{j['name']}' are getting errors fast enough to exhaust the error budget.",
+                            "action": "Check the latest deploy first and roll back if it correlates; then follow the failing dependency on the dashboard's top row."
+                            + freeze,
+                            "source": "https://sre.google/workbook/alerting-on-slos/",
+                            "aws_recommended": False,
+                        }
+                    )
+            if j.get("latency_ms") and j.get("latency_pct") and j["slo"].get("latency_metric"):
                 sev = self.route("page" if self.criticality == "high" else "ticket", "latency")
+                pct = j["latency_pct"]
+                stat = f"p{pct:g}" if isinstance(pct, (int, float)) else f"p{pct}"
                 alerts.append(
                     {
                         "id": f"{_slug(j['resource'])}-slo-latency",
-                        "title": f"{j['name']}: p99 latency above {j['latency_p99_ms']} ms",
+                        "title": f"{j['name']}: {stat} latency above {j['latency_ms']} ms",
                         "resource": j["resource"],
                         "resource_id": j["resource_id"],
                         "kind": j["kind"],
                         "type": "metric",
                         "namespace": j["namespace"],
                         "metric": j["slo"]["latency_metric"],
-                        "stat": "p99",
+                        "stat": stat,
                         "dims": j["dims"],
                         "period": 300,
                         "evaluation_periods": 3,
                         "datapoints_to_alarm": 3,
                         "comparison": "GreaterThanThreshold",
-                        "threshold": float(j["latency_p99_ms"]) * float(j["slo"].get("latency_scale", 1)),
-                        "threshold_why": f"your p99 target of {j['latency_p99_ms']} ms for 15 minutes",
+                        "threshold": float(j["latency_ms"]) * float(j["slo"].get("latency_scale", 1)),
+                        "threshold_why": f"your target: {pct:g}% of requests under {j['latency_ms']} ms, held for 15 minutes",
+                        "threshold_source": "answer",
                         "needs_review": False,
                         "treat_missing_data": "notBreaching",
                         "severity": sev,
@@ -773,6 +985,55 @@ class Designer:
                     }
                 )
         return alerts
+
+    def service_levels(self) -> dict:
+        """SLI, SLO and SLA per journey, with the checks between them. Shown in the report and design.json."""
+        sla = self.answers.get("sla") if isinstance(self.answers.get("sla"), dict) else {}
+        sla_pct = sla.get("availability_pct") if sla.get("exists") else None
+        days = self.window_days()
+        out = []
+        warnings = []
+        for j in self.journeys():
+            errors = " + ".join(e["metric"] for e in j["slo"].get("errors") or [])
+            total = (j["slo"].get("total") or {}).get("metric")
+            item = {
+                "journey": j["name"],
+                "entrypoint": j["resource"],
+                "sli": {
+                    "availability": (
+                        f"good requests / all requests at {j['resource']}, where bad = {errors} and all = {total}"
+                        if errors and total
+                        else f"share of requests at {j['resource']} without a server error (1 - average of {errors})"
+                        if errors
+                        else None
+                    ),
+                    "latency": f"share of requests at {j['resource']} faster than {j['latency_ms']} ms ({j['slo'].get('latency_metric')})"
+                    if j.get("latency_ms")
+                    else None,
+                },
+                "slo": {
+                    "availability_pct": j["availability_pct"],
+                    "latency": {"threshold_ms": j.get("latency_ms"), "pct": j.get("latency_pct")} if j.get("latency_ms") else None,
+                    "window": self.answers.get("slo_window") or "rolling_30d (not answered)",
+                    "error_budget_minutes": round((100 - j["availability_pct"]) / 100 * days * 24 * 60, 1)
+                    if j["availability_pct"] is not None
+                    else None,
+                },
+                "sla": {k: sla.get(k) for k in ("availability_pct", "window", "measured_by", "penalty")} if sla.get("exists") else None,
+            }
+            if sla_pct is not None and j["availability_pct"] is not None and j["availability_pct"] <= float(sla_pct):
+                w = (
+                    f"{j['name']}: the SLO of {j['availability_pct']}% is not stricter than the SLA of {sla_pct}%, so the contract "
+                    "is breached before any SLO alert warns you. Set the SLO above the SLA."
+                )
+                item["warning"] = w
+                warnings.append(w)
+            out.append(item)
+        if sla_pct is not None and not out:
+            warnings.append(f"You have an SLA of {sla_pct}% but no journey with an SLO, so nothing warns before it is breached.")
+        self.notes.extend(warnings)
+        policy = self.answers.get("error_budget_policy")
+        return {"journeys": out, "sla": sla or None, "window_days": days, "error_budget_policy": policy, "warnings": warnings}
 
     # ---- budget ----
 
@@ -827,7 +1088,7 @@ class Designer:
                         "cost": "low",
                         "priority": 1,
                         "reason": f"{dep} is outside your IaC; its failures look like your errors.",
-                        "suggested_alert": f"{dep} error rate above 5% for 10 minutes (ticket)",
+                        "suggested_alert": f"{dep} error rate above the rate you agree with its owner, for 10 minutes (ticket)",
                     }
                 )
         cands.sort(

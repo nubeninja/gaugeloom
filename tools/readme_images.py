@@ -259,7 +259,7 @@ def hero(t):
 def how_it_works(t):
     steps = [
         ("Read the IaC", ["Plan or state JSON,", "templates, cdk.out.", "Never HCL."], "inventory.json"),
-        ("Ask", ["Up to 10 questions", "the code cannot", "answer."], "answers.yaml"),
+        ("Ask", ["Only what the code", "and your docs", "cannot answer."], "answers.yaml"),
         ("Design", ["SLO alerts first,", "verified metrics,", "budget of 15."], "design.json"),
         ("Preview", ["Edit thresholds in", "the page. Nothing is", "written yet."], "dashboard.html"),
         ("Generate", ["CloudWatch, Grafana,", "Prometheus, IaC patch.", "You deploy."], "alarms.yaml"),
@@ -311,7 +311,7 @@ def alert_routing(t):
     lanes = [
         ("red", "3", "Page", "Journey SLO burn rate, and causes that are definite and imminent"),
         ("amber", "12", "Ticket", "Causes and saturation: worth a look in working hours"),
-        ("grey", "4", "Dashboard only", "Over the alert budget of 15: listed in the report as considered, not alerted"),
+        ("grey", "9", "Dashboard only", "Over the alert budget of 15: listed in the report as considered, not alerted"),
     ]
     for i, (c, n, title, desc) in enumerate(lanes):
         y = 150 + i * 104
@@ -332,7 +332,7 @@ def alert_routing(t):
         b.append(g("up", lane, d + 0.15))
     foot = "6 more are skipped because an SLO already covers them. Every alert has a threshold, a source and a first action."
     b.append(g("fade", [text(700, 520, foot, 20, t["muted"], anchor="middle")], 2.2))
-    return svg(1400, 560, "Where every signal goes: 3 page, 12 ticket, 4 on the dashboard only, within an alert budget of 15", b, t["bg"])
+    return svg(1400, 560, "Where every signal goes: 3 page, 12 ticket, 9 on the dashboard only, within an alert budget of 15", b, t["bg"])
 
 
 def main() -> None:

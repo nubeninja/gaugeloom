@@ -6,7 +6,13 @@ journeys:
   - POST /orders
   - GET /orders/{id}
   availability_pct: 99.9
-  latency_p99_ms: 800
+  latency_ms: 800
+  latency_pct: 99
+slo_window: rolling_30d
+error_budget_policy: page
+sla:
+  exists: true
+  availability_pct: 99.5
 oncall: 24x7
 tooling:
   outputs:
@@ -30,7 +36,16 @@ budget: small
 traffic_shape:
   shape: spiky
   error_rate_pct: 0.5
+  client_error_rate_pct: 4
   p99_ms: 450
+capacity_limits:
+  cpu_pct: 80
+  memory_pct: 85
+  limit_warning_pct: 80
+  db_read_latency_ms: null
+async_failures:
+  idempotent: true
+  failure_rate_pct: 1
 dependencies:
 - Stripe
 deploy_cadence:

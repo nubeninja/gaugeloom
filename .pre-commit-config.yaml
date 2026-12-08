@@ -1,0 +1,119 @@
+# pre-commit hooks: the same checks CI runs (.github/workflows/test.yml and security.yml),
+# moved to before the commit. Setup and usage: CONTRIBUTING.md, "Pre-commit hooks".
+#
+#   pip install pre-commit            # or: pipx install pre-commit
+#   pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push
+#
+# Every rev is a commit SHA with its tag in the "frozen" comment. Update them with
+# `pre-commit autoupdate --freeze`, and keep ruff equal to the pin in requirements-dev.in.
+#
+# The engine's generated output (examples, fixtures, README diagrams) is never hand-edited, so
+# the fixers below leave it alone; the gaugeloom hooks at the bottom check it instead.
+
+minimum_pre_commit_version: "3.2.0"
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  # File hygiene.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        exclude: &generated ^(skills/gaugeloom/examples/|tests/fixtures/|docs/images/)
+      - id: end-of-file-fixer
+        exclude: *generated
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: *generated
+      - id: check-yaml
+        # --unsafe: syntax only, so CloudFormation tags such as !Ref and !GetAtt are accepted.
+        args: [--unsafe]
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: check-executables-have-shebangs
+      - id: check-added-large-files
+        # The plugin ships text files under 256 KiB (tools/validate_plugin.py); 512 KB catches
+        # stray binaries and archives on top of that.
+        args: [--maxkb=512]
+      - id: detect-private-key
+      - id: forbid-submodules
+
+  # Lint and format: the same ruff version and paths as the ci workflow's lint job.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
+    hooks:
+      - id: ruff-check
+        files: ^(skills|tests|tools)/.*\.pyi?$
+      - id: ruff-format
+        files: ^(skills|tests|tools)/.*\.pyi?$
+
+  # Secret scan of the staged changes. CI scans every push with trufflehog as well.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Workflow audit and lint: the security workflow's zizmor (pedantic) and actionlint jobs.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8 # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        # --offline keeps the hook fast and token-free; CI runs the online audits too.
+        args: [--persona=pedantic, --offline]
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # frozen: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # gaugeloom's own checks. Each runs in an isolated env with the pinned PyYAML, so nothing
+  # needs to be installed in your Python besides pre-commit.
+  - repo: local
+    hooks:
+      - id: gaugeloom-validate-plugin
+        name: gaugeloom repo rules (versions in sync, frontmatter, commands, file limits)
+        language: python
+        additional_dependencies: [PyYAML==6.0.4]
+        entry: python tools/validate_plugin.py
+        pass_filenames: false
+        files: ^(\.claude-plugin/|commands/|skills/|tools/(release|validate_plugin)\.py$|pyproject\.toml$|README\.md$|CHANGELOG\.md$)
+
+      - id: gaugeloom-example-serverless
+        name: gaugeloom serverless example passes the offline checks
+        language: python
+        additional_dependencies: [PyYAML==6.0.4]
+        entry: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/serverless-api
+        pass_filenames: false
+        files: ^skills/gaugeloom/(scripts|data|examples/serverless-api)/
+
+      - id: gaugeloom-example-terraform
+        name: gaugeloom Terraform example passes the offline checks
+        language: python
+        additional_dependencies: [PyYAML==6.0.4]
+        entry: python skills/gaugeloom/scripts/run.py check skills/gaugeloom/examples/three-tier-terraform
+        pass_filenames: false
+        files: ^skills/gaugeloom/(scripts|data|examples/three-tier-terraform)/
+
+      - id: gaugeloom-readme-images
+        name: README diagrams match tools/readme_images.py
+        # Regenerates the SVGs; if that changes any, the hook fails and leaves the new files
+        # for you to stage. Edit the script, never the SVGs.
+        language: python
+        entry: python tools/readme_images.py
+        pass_filenames: false
+        files: ^(tools/readme_images\.py|docs/images/.*\.svg)$
+
+      # Full test suite on push, not on every commit (it takes longer). Run it any time with
+      # `pre-commit run gaugeloom-tests --hook-stage pre-push --all-files`.
+      - id: gaugeloom-tests
+        name: gaugeloom tests (pytest)
+        language: python
+        additional_dependencies: [PyYAML==6.0.4, pytest==9.2.0]
+        entry: python -m pytest -q -x
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push, manual]

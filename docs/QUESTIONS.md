@@ -1,6 +1,6 @@
 # Dynamic discovery questions
 
-Replaces the fixed 10-question interview. The question bank is in
+Replaces the fixed 10-question interview. There is no cap: every question that changes the output is asked. The question bank is in
 [skills/gaugeloom/data/question-bank.yaml](../skills/gaugeloom/data/question-bank.yaml).
 
 **Principle:** the inventory says what exists, so never ask for it. Ask only what IaC cannot
@@ -15,21 +15,26 @@ different interview from a three-tier ALB, ECS and RDS stack.
 2. **Select.** Each bank entry has an `applies_when` rule over those facts. Selection is
    deterministic code, not LLM judgment: the same inventory and answers give the same questions.
    The LLM only phrases the questions and explains them.
-3. **Prefill.** Each question carries a default computed from the inventory (for example, the
-   user journeys proposed from the discovered entry points).
-4. **Ask once.** One message, grouped by layer, at most 10 questions in round 1, each with its
-   default and a one-line "why I'm asking". Core questions come first, then by impact on paging.
-5. **Follow up only on triggers.** An answer can unlock a few `follow_ups` (at most 5 more, in
-   a second message). Nothing else is asked.
-6. **Record.** Answers, defaults used, and the fact snapshot are saved as YAML next to the
-   output. Unanswered questions fall back to their default and appear in the design report as
-   assumptions.
+3. **Look in the docs first.** `run.py evidence` scans the repo's README, docs, ADRs, runbooks,
+   OpenAPI, SLO specs, Prometheus rules and dashboards for SLAs, SLOs, SLIs and thresholds. A
+   question it can answer is shown with the quote and its file and line, to confirm rather than
+   answer from scratch. Conflicting documents are shown side by side.
+4. **Prefill only choices.** Routing questions (who is paged, where dashboards live) can carry a
+   default computed from the inventory. Numbers never do: a threshold, SLO, RTO or staleness
+   limit comes from the user or a cited document.
+5. **Ask everything that applies.** Grouped by layer, in pages of four, each with a one-line
+   "why I'm asking". Core questions come first, then by impact on paging.
+6. **Follow up on triggers.** An answer can unlock `follow_ups` (an SLO unlocks its window and
+   error budget policy). They are asked until none are left.
+7. **Record.** Answers, their sources (`_sources`) and the fact snapshot are saved as YAML next to
+   the output. An unanswered number leaves its alarm out and lists it under "Waiting on you" in
+   the design report.
 
 ## The four layers
 
 | Layer | Source of the question | Examples |
 |---|---|---|
-| Core (always, 4) | What IaC can never know: business impact, who responds, where alerts go | Cost of downtime, key user journeys and targets, who is paged and when, existing tooling and alert routing |
+| Core (always) | What IaC can never know: business impact, who responds, where alerts go | Cost of downtime, key user journeys with their SLI and SLO, the SLA, who is paged and when, existing tooling and alert routing |
 | Resource-driven | A resource or pattern found in the inventory | RDS: RTO and RPO. SQS: how stale a message may get, who owns the DLQ. Scheduled jobs: expected completion window. Autoscaling: peak versus baseline |
 | Application-driven | How the app uses the infrastructure, which IaC does not show | Traffic shape, external dependencies that can fail, deploy frequency, known baselines for error rate and p99, last incident |
 | Governance (conditional) | Triggered by earlier answers or by what was detected | Environments that alert, compliance and retention, custom-metric budget |
@@ -57,7 +62,7 @@ different interview from a three-tier ALB, ECS and RDS stack.
 ## Eval additions
 
 - **Relevance:** no question is asked whose answer the inventory already gives.
-- **Cap:** round 1 has at most 10 questions.
+- **No guessed numbers:** no numeric question has a default, and every threshold names its source.
 - **Traceability:** every asked question maps to at least one declared output change.
 - **Determinism:** the question set per fixture is snapshot-tested.
 - **Sensitivity:** changing an answer changes the output in the way the question's `changes`

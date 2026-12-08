@@ -11,7 +11,7 @@ The rules the designer applies and how to explain them to SRE and platform teams
 | Alert on SLO burn rate across two windows | Fast burn 14.4x (1h and 5m windows) pages. Slow burn 6x (6h and 30m windows) tickets. | Google SRE workbook, "Alerting on SLOs" |
 | Base alerts on KPIs and keep non-critical alerts few; use composite alarms | Alert budget; CloudWatch burn alerts are composite alarms (long AND short) | AWS Well-Architected OPS08-BP04 |
 | Detection time must fit inside the recovery objective | `rto_bound` alarms shrink their window to at most RTO/4 (minimum 5 minutes) | AWS Well-Architected REL11-BP01 |
-| Thresholds depend on your situation | Values come from IaC and answers. Default values are marked "review". | CloudWatch recommended alarms |
+| Thresholds depend on your situation | Values come from IaC, documents and answers. A missing number leaves the alarm waiting, listed under "Waiting on you". | CloudWatch recommended alarms |
 
 ## Burn-rate math
 
@@ -50,15 +50,21 @@ problem stops.
 
 | Rule | Value |
 |---|---|
-| `timeout_pct` | p90 Duration above 80% of the Lambda timeout in IaC |
-| `storage_pct` | FreeStorageSpace below 10% of `AllocatedStorage` (converted to bytes) |
+| `limit_pct` | a share of a limit read from the IaC; the share is the `capacity_limits.limit_warning_pct` answer. `limit: timeout`: p90 Duration above that share of the Lambda timeout. `limit: reserved_concurrency`: ConcurrentExecutions above that share of reserved concurrency. `limit: storage`: FreeStorageSpace below the rest of `AllocatedStorage` (in bytes). `limit: retention`: oldest message older than that share of the queue's retention period. No answer: the alarm waits; no limit in the IaC: the alarm is skipped. |
+| `iac_prop` | a value taken as is from the IaC or manifests (for example the autoscaler's `maxReplicas`) |
 | `queue_staleness` | ApproximateAgeOfOldestMessage at or above the staleness answer (seconds) |
-| `replica_lag_rpo` | ReplicaLag above half the RPO (at least 30 s) |
-| `reserved_concurrency_pct` | ConcurrentExecutions above 90% of reserved concurrency |
-| `latency_target` | the journey p99 target (ALB is scaled to seconds) |
-| `error_rate_pct` | 3x the stated baseline error rate. Otherwise 2% at high criticality or 5% at low, marked review |
-| `saturation` | 80%, or 70% when the peak is 3x or more |
-| `static` / `count` | a fixed value with the reason in the map |
+| `stream_staleness` | IteratorAge at or above the same staleness answer (converted to milliseconds) |
+| `replica_lag_rpo` | ReplicaLag above half the RPO answer (at least 30 s) |
+| `db_latency` | read latency above `capacity_limits.db_read_latency_ms` (scaled to seconds) |
+| `latency_target` | the journey latency target (ALB is scaled to seconds) |
+| `error_rate_pct` | 3x the stated normal error rate; otherwise the fast-burn rate of the journey SLO; otherwise the alarm waits on `traffic_shape` |
+| `client_error_rate_pct` | 3x the stated normal 4xx rate; otherwise the alarm waits on `traffic_shape` |
+| `async_failure_rate` | the acceptable failure rate from `async_failures` (no map entry uses it yet) |
+| `saturation` | the CPU or memory level from `capacity_limits` where users start to feel it; otherwise the alarm waits |
+| `count` | any occurrence (threshold 0, with the reason in the map) |
+| `static` | a value that is true by definition, never a tuning choice (zero healthy targets, uptime 0, 44 days before certificate expiry), with the reason in the map |
+
+A bare number in the map is an error at design time, and a test checks every entry, so each threshold is one of these rules.
 
 ## Budget and skip logic
 

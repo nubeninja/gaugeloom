@@ -796,6 +796,14 @@
             "uid": "${datasource}"
           },
           "expr": "aws_lambda_duration_p99{dimension_FunctionName=\"prod-nightly-report\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_lambda_async_event_age_maximum{dimension_FunctionName=\"prod-nightly-report\"}"
         }
       ],
       "fieldConfig": {
@@ -1061,6 +1069,45 @@
             "uid": "${datasource}"
           },
           "expr": "aws_events_failed_invocations_sum{dimension_RuleName=\"prod-nightly-report\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_events_invocations_sent_to_dlq_sum{dimension_RuleName=\"prod-nightly-report\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-nightly-report: saturation",
+      "id": 36,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 64
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_events_throttled_rules_sum{dimension_RuleName=\"prod-nightly-report\"}"
         }
       ],
       "fieldConfig": {
@@ -1073,7 +1120,7 @@
     {
       "type": "row",
       "title": "prod-alerts (sns topic)",
-      "id": 36,
+      "id": 37,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1084,8 +1131,8 @@
     },
     {
       "type": "timeseries",
-      "title": "prod-alerts: errors",
-      "id": 37,
+      "title": "prod-alerts: traffic",
+      "id": 38,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1103,7 +1150,62 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
+          "expr": "aws_sns_number_of_messages_published_sum{dimension_TopicName=\"prod-alerts\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_sns_number_of_notifications_delivered_sum{dimension_TopicName=\"prod-alerts\"}"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_sns_number_of_notifications_filtered_out_sum{dimension_TopicName=\"prod-alerts\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "prod-alerts: errors",
+      "id": 39,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 73
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
           "expr": "aws_sns_number_of_notifications_failed_sum{dimension_TopicName=\"prod-alerts\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_sns_number_of_notifications_redriven_to_dlq_sum{dimension_TopicName=\"prod-alerts\"}"
         }
       ],
       "fieldConfig": {
@@ -1116,7 +1218,7 @@
     {
       "type": "row",
       "title": "prod-orders-dlq (sqs queue)",
-      "id": 38,
+      "id": 40,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1128,7 +1230,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-dlq: traffic",
-      "id": 39,
+      "id": 41,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1167,7 +1269,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-dlq: latency",
-      "id": 40,
+      "id": 42,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1198,7 +1300,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-dlq: saturation",
-      "id": 41,
+      "id": 43,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1217,6 +1319,14 @@
             "uid": "${datasource}"
           },
           "expr": "aws_sqs_approximate_number_of_messages_visible_average{dimension_QueueName=\"prod-orders-dlq\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_sqs_approximate_number_of_messages_not_visible_maximum{dimension_QueueName=\"prod-orders-dlq\"}"
         }
       ],
       "fieldConfig": {
@@ -1229,7 +1339,7 @@
     {
       "type": "row",
       "title": "prod-orders-queue (sqs queue)",
-      "id": 42,
+      "id": 44,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1241,7 +1351,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-queue: traffic",
-      "id": 43,
+      "id": 45,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1280,7 +1390,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-queue: latency",
-      "id": 44,
+      "id": 46,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1311,7 +1421,7 @@
     {
       "type": "timeseries",
       "title": "prod-orders-queue: saturation",
-      "id": 45,
+      "id": 47,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1330,6 +1440,14 @@
             "uid": "${datasource}"
           },
           "expr": "aws_sqs_approximate_number_of_messages_visible_average{dimension_QueueName=\"prod-orders-queue\"}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "aws_sqs_approximate_number_of_messages_not_visible_maximum{dimension_QueueName=\"prod-orders-queue\"}"
         }
       ],
       "fieldConfig": {

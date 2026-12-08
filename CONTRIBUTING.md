@@ -46,6 +46,36 @@ claude --plugin-dir .               # try your working copy in Claude Code
 Installed plugins are cached by version. To test changes in Claude Code, use
 `claude --plugin-dir .` instead of reinstalling.
 
+### Pre-commit hooks
+
+The hooks run the same checks as CI before each commit, so a pull request does not come back red.
+They need Python 3.11+ for pre-commit itself (the engine still supports 3.10), and Git.
+
+```bash
+pip install --require-hashes -r requirements-dev.txt   # includes pre-commit
+pre-commit install --install-hooks                     # commit and push hooks
+```
+
+On `git commit`, for the files you changed: whitespace and end-of-file fixes, YAML, JSON and TOML
+syntax, merge markers, large files and private keys; ruff lint and format; a gitleaks secret
+scan; zizmor and actionlint for workflows; `tools/validate_plugin.py`; the offline checks of both
+examples when the engine, data or an example changes; and the README diagrams against
+`tools/readme_images.py`. On `git push`: the full test suite.
+
+A hook that fixes a file (whitespace, ruff format, regenerated diagrams) stops the commit; look
+at the change, `git add` it and commit again. Other useful commands:
+
+```bash
+pre-commit run --all-files                          # every commit hook on every file
+pre-commit run gaugeloom-tests --hook-stage pre-push --all-files   # the tests alone
+SKIP=gitleaks git commit ...                        # skip one hook, with a reason in the PR
+pre-commit autoupdate --freeze                      # bump the pinned hook versions
+```
+
+Hook versions are pinned to commit SHAs. When you bump ruff, change it in `requirements-dev.in`
+and in `.pre-commit-config.yaml` together. Generated files (`skills/gaugeloom/examples/`,
+`tests/fixtures/`, `docs/images/`) are excluded from the fixers: regenerate them, never hand-edit.
+
 ### Rules the code follows
 
 - The skill never touches a live AWS account and never applies or deploys anything.
@@ -61,7 +91,13 @@ Installed plugins are cached by version. To test changes in Claude Code, use
 How to add a resource type or a question, and which tests to update:
 [skills/gaugeloom/references/extending.md](skills/gaugeloom/references/extending.md).
 
-### Pull requests
+### Branches and pull requests
+
+`main` always equals the latest release, because the marketplace installs the tag that `main`
+names. Open your pull request as usual; the maintainer retargets it to the next release branch
+(`release/vX.Y.Z`) and merges it there, and that branch reaches `main` only when the release is
+cut ([docs/RELEASING.md](docs/RELEASING.md)). Never edit the version or the `ref` in
+`.claude-plugin/marketplace.json` by hand; `tools/release.py bump` owns both.
 
 - One topic per pull request. Add or update tests; CI must pass.
 - If generated examples change, regenerate them with the engine (never hand-edit) and say why in

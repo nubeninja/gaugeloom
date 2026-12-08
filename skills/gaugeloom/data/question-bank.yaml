@@ -7,8 +7,13 @@
 #                 Empty = always. follow_up questions use "unlocked".
 #   subject       key in facts.subjects; the question names those resources ({resource})
 #   ask           question text shown to the user
-#   default       structured default used when unanswered (recorded as an assumption)
-#   default_from  name of a code-computed default (journeys, tooling, environments, dependencies, dashboard_home)
+#   default       optional. Only for choices that set routing or layout (who is paged, where files go), never a
+#                 number that becomes a threshold: a question about a number has no default, and an alarm that
+#                 needs a missing answer waits for it instead of guessing (design.json "waiting")
+#   default_from  name of a code-computed starting point (journeys: names and routes only, never targets;
+#                 tooling, environments, dependencies, dashboard_home)
+#   evidence      kinds of document evidence (scripts/gaugeloom/evidence.py) that can answer it; found evidence
+#                 is shown with the question as file:line so the user confirms it instead of answering from scratch
 #   header        one or two words, at most 12 characters: the title of the picker question
 #   options       2 to 4 {value, label, description}: the choices for an interactive picker. A value is the
 #                 answer itself (a string or a mapping). The default is listed first and marked in its label;
@@ -19,7 +24,7 @@
 #   follow_ups    {when: predicate over the answer (name: value), ask_id}
 #
 # Facts (scripts/gaugeloom/facts.py): has_db, has_relational_db, multi_az, has_queue,
-# queue_has_dlq, queue_missing_dlq, has_async_lambda, has_scheduled_jobs, has_autoscaling,
+# queue_has_dlq, queue_missing_dlq, has_stream_consumer, has_async_lambda, has_scheduled_jobs, has_autoscaling,
 # has_public_entrypoint, has_compute, has_eks, has_amp, has_amg, regions_count, envs_detected,
 # existing_alarm_count, has_existing_observability, unresolved_count, tier2_suggestion_count,
 # app_hints, discovered (the inventory has resources), platform (suggested dashboard home with its reason).
@@ -63,12 +68,31 @@ questions:
   - id: journeys
     layer: core
     applies_when: "has_public_entrypoint"
-    ask: "Which 2 or 3 user journeys matter most, and what availability and latency targets do they have? I found: {resource}."
+    ask: "Which user journeys matter most, and what are their SLOs? For each: the share of requests that must succeed (availability, such as 99.9%) and how fast most requests must be (such as 99% under 300 ms). I found: {resource}."
     subject: entrypoint
     default_from: journeys
-    answer: "list of {name, entrypoint (resource name), routes (list, optional), availability_pct, latency_p99_ms}"
-    changes: "Top dashboard row; SLO burn-rate alerts; latency thresholds"
-    why: "Alerts on user symptoms beat alerts on causes."
+    evidence: [slo, sli, availability, latency]
+    answer: "list of {name, entrypoint (resource name), routes (list, optional), availability_pct, latency_ms, latency_pct (share of requests that must be faster than latency_ms)}"
+    changes: "SLIs and SLOs in the report; top dashboard row; SLO burn-rate alerts; latency thresholds; 5xx thresholds of the resources behind each entry point"
+    why: "Alerts on user symptoms beat alerts on causes, and every target here becomes a threshold."
+    follow_ups:
+      - {when: "value != null", ask_id: slo_window}
+      - {when: "value != null", ask_id: error_budget_policy}
+
+  - id: sla
+    layer: core
+    applies_when: ""
+    ask: "Do you promise customers an availability level in a contract or terms of service (an SLA)? If yes: the percentage, over what period, how it is measured, and what happens if it is missed."
+    evidence: [sla]
+    answer: "{exists: bool, availability_pct, window: calendar_month | rolling_30d, measured_by (text), penalty (text)}"
+    changes: "SLA in the report; a warning when an SLO is not stricter than the SLA; the SLO window follows the SLA's period"
+    why: "The SLO must be stricter than the SLA, or the contract is broken before any alert fires."
+    header: "SLA"
+    options:
+      - {value: {exists: false}, label: "No SLA", description: "No customer-facing promise; SLOs are internal targets only."}
+      - {value: {exists: true, availability_pct: null}, label: "Yes, an SLA", description: "There is a contract or published commitment. I will ask for its numbers."}
+    follow_ups:
+      - {when: "exists == true and availability_pct == null", ask_id: sla_details}
 
   - id: oncall
     layer: core
@@ -122,7 +146,7 @@ questions:
     applies_when: "has_db"
     subject: db
     ask: "For {resource}: how long can it be down (RTO) and how much data can you lose (RPO)?"
-    default: {rto_minutes: 60, rpo_minutes: 15}
+    evidence: [rto, rpo]
     answer: "{rto_minutes, rpo_minutes}"
     changes: "Alarm evaluation windows (detection must fit inside the RTO); replica lag threshold from the RPO"
     why: "Detection time must fit inside your recovery time."
@@ -135,12 +159,12 @@ questions:
 
   - id: queue_staleness
     layer: resource
-    applies_when: "has_queue"
+    applies_when: "has_queue or has_stream_consumer"
     subject: queue_all
-    ask: "For {resource}: how old can the oldest message get before a user or a downstream job notices?"
-    default: {seconds: 300}
+    ask: "For {resource}: how old can the oldest message get before a user or a downstream job notices? (Your freshness SLI: messages handled within this time.)"
+    evidence: [freshness]
     answer: "{seconds} (or a map of queue name to seconds)"
-    changes: "ApproximateAgeOfOldestMessage threshold and severity"
+    changes: "ApproximateAgeOfOldestMessage threshold and severity; IteratorAge threshold for functions reading a stream"
     why: "A deep queue is fine; a stale one is not."
     header: "Queue age"
     options:
@@ -170,7 +194,7 @@ questions:
     applies_when: "has_async_lambda"
     subject: async_lambda
     ask: "For {resource}: are retries safe (idempotent), and what failure rate per hour is acceptable?"
-    default: {idempotent: true, failure_rate_pct: 1}
+    evidence: [error_rate]
     answer: "{idempotent: bool, failure_rate_pct}"
     changes: "Errors and async-failure alarm thresholds; whether a business-outcome Tier 2 metric is suggested"
     why: "A successful invocation is not a successful job."
@@ -180,25 +204,25 @@ questions:
     applies_when: "has_scheduled_jobs"
     subject: scheduled
     ask: "For scheduled job {resource}: when should it finish, and what breaks if it is skipped or late?"
-    default: {finish_within_minutes: 60, missed_run: ticket}
+    evidence: [schedule]
     answer: "{finish_within_minutes, missed_run: page | ticket}"
     changes: "Missed-run (absence) and failure alarms; scheduled-job panels"
     why: "Batch work needs absence alerts, not rate alerts."
 
-  - id: scaling_headroom
+  - id: capacity_limits
     layer: resource
-    applies_when: "has_autoscaling"
-    subject: autoscaling
-    ask: "For {resource}: what is peak load versus normal, and how fast can it scale before users feel it?"
-    default: {peak_multiplier: 3, scale_out_minutes: 5}
-    answer: "{peak_multiplier, scale_out_minutes}"
-    changes: "Saturation thresholds and evaluation windows"
-    why: "Saturation alerts should fire before scaling runs out, not at a fixed 80%."
-    header: "Peak load"
+    applies_when: "has_compute or has_relational_db or has_queue"
+    subject: capacity
+    ask: "For {resource}: at what CPU and memory use do users start to feel it (from load tests, past incidents or the scaling policy), and how close to a limit set in your IaC (function timeout, reserved concurrency, disk size, queue retention) should I warn? If you know it, what database read latency is too slow?"
+    evidence: [cpu, memory, saturation, latency]
+    answer: "{cpu_pct, memory_pct, limit_warning_pct, db_read_latency_ms (optional)} (or a map of resource name to that)"
+    changes: "CPU, memory and storage alarm thresholds; duration-near-timeout, concurrency and queue-retention alarms; database read latency alarm. Without an answer these alarms wait"
+    why: "The level where your system hurts is specific to it; a fixed 80% is somebody else's system."
+    header: "Capacity"
     options:
-      - {value: {peak_multiplier: 2, scale_out_minutes: 5}, label: "About 2x normal", description: "Modest peaks."}
-      - {value: {peak_multiplier: 3, scale_out_minutes: 5}, label: "About 3x normal", description: "Typical daily or weekly peaks."}
-      - {value: {peak_multiplier: 10, scale_out_minutes: 5}, label: "10x or more", description: "Sales events or launches."}
+      - {value: {cpu_pct: 70, memory_pct: 75, limit_warning_pct: 70}, label: "Early warning", description: "Warn with plenty of room left: CPU 70%, memory 75%, 70% of a limit."}
+      - {value: {cpu_pct: 80, memory_pct: 85, limit_warning_pct: 80}, label: "Middle", description: "CPU 80%, memory 85%, 80% of a limit."}
+      - {value: {cpu_pct: 90, memory_pct: 90, limit_warning_pct: 90}, label: "Late warning", description: "Only near the edge: CPU 90%, memory 90%, 90% of a limit."}
 
 
   - id: multi_region
@@ -219,16 +243,18 @@ questions:
   - id: traffic_shape
     layer: application
     applies_when: "has_public_entrypoint or has_queue"
-    ask: "Is traffic steady, spiky, or batch-like, and do you know the normal error rate and p99 latency today?"
-    default: {shape: steady, error_rate_pct: null, p99_ms: null}
-    answer: "{shape: steady | spiky | batch, error_rate_pct (or null), p99_ms (or null)}"
-    changes: "Evaluation windows (spiky gets longer windows); thresholds marked 'review after 2 weeks' when baselines are unknown"
+    ask: "Is traffic steady, spiky, or batch-like, and do you know the normal server error rate, client (4xx) error rate and p99 latency today?"
+    evidence: [error_rate, latency]
+    answer: "{shape: steady | spiky | batch, error_rate_pct (or null), client_error_rate_pct (or null), p99_ms (or null)}"
+    changes: "Evaluation windows (spiky gets longer windows); error-rate alarms at 3x the normal rate where no SLO covers them, and 4xx alarms; without a rate or an SLO they wait"
     why: "Many thresholds depend on your normal baseline."
+    follow_ups:
+      - {when: "error_rate_pct == null", ask_id: error_baseline}
     header: "Traffic"
     options:
-      - {value: {shape: steady, error_rate_pct: null, p99_ms: null}, label: "Steady", description: "Roughly the same load all day."}
-      - {value: {shape: spiky, error_rate_pct: null, p99_ms: null}, label: "Spiky", description: "Bursts; alerts get longer windows."}
-      - {value: {shape: batch, error_rate_pct: null, p99_ms: null}, label: "Batch-like", description: "Work arrives in runs; absence alerts matter."}
+      - {value: {shape: steady, error_rate_pct: null, client_error_rate_pct: null, p99_ms: null}, label: "Steady", description: "Roughly the same load all day."}
+      - {value: {shape: spiky, error_rate_pct: null, client_error_rate_pct: null, p99_ms: null}, label: "Spiky", description: "Bursts; alerts get longer windows."}
+      - {value: {shape: batch, error_rate_pct: null, client_error_rate_pct: null, p99_ms: null}, label: "Batch-like", description: "Work arrives in runs; absence alerts matter."}
 
 
   - id: dependencies
@@ -350,3 +376,48 @@ questions:
     answer: "{alerts: list of 'resource: metric' entries ('*: metric' means every resource), mode: complement | replace}"
     changes: "complement: matching alerts are skipped as already covered; replace: every alert is generated and the report lists the old ones to retire"
     why: "Your existing alerts should not ring twice for the same problem."
+
+  - id: sla_details
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "What does the SLA promise: the availability percentage, the period (calendar month or rolling 30 days), how it is measured (status page, synthetic checks, support tickets), and the penalty?"
+    evidence: [sla]
+    answer: "{exists: true, availability_pct, window: calendar_month | rolling_30d, measured_by, penalty} (written back to sla)"
+    changes: "The SLA row of the service-level table; the check that every SLO is stricter than it"
+    why: "A promise you cannot measure is one you cannot keep."
+
+  - id: slo_window
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "Over what period should the SLOs be measured: a rolling 28 days, a rolling 30 days, or the calendar month (the usual choice when an SLA is monthly)?"
+    evidence: [slo]
+    answer: "one of: rolling_28d | rolling_30d | calendar_month"
+    changes: "Error budget size and the burn-rate factors of the SLO alerts"
+    why: "The window decides how much failure the budget allows and how fast it may be spent."
+    header: "SLO window"
+    options:
+      - {value: rolling_28d, label: "Rolling 28 days", description: "Always four whole weeks, so weekdays and weekends weigh the same."}
+      - {value: rolling_30d, label: "Rolling 30 days", description: "Roughly a month, always the last 30 days."}
+      - {value: calendar_month, label: "Calendar month", description: "Resets on the 1st; matches most monthly SLAs and reports."}
+
+  - id: error_budget_policy
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "When an SLO's error budget is used up, what should happen: freeze feature deploys until it recovers, page someone, or only report it?"
+    answer: "one of: freeze_deploys | page | report_only"
+    changes: "Severity of the burn-rate alerts (report_only makes them tickets) and the action text on them"
+    why: "An SLO nobody acts on is only a number on a dashboard."
+    header: "Budget spent"
+    options:
+      - {value: freeze_deploys, label: "Freeze deploys", description: "The fast burn pages; the alert tells responders to stop feature deploys."}
+      - {value: page, label: "Page", description: "The fast burn pages and the slow burn opens a ticket."}
+      - {value: report_only, label: "Report only", description: "Both burn alerts become tickets; nobody is woken."}
+
+  - id: error_baseline
+    layer: follow_up
+    applies_when: "unlocked"
+    ask: "Roughly what share of requests fail today: server errors (5xx) and client errors (4xx)? A guess from logs or an APM tool is fine; say 'unknown' if you have no idea and those alarms will wait for an SLO instead."
+    evidence: [error_rate]
+    answer: "{error_rate_pct, client_error_rate_pct} (written back into traffic_shape)"
+    changes: "Error-rate and 4xx alarm thresholds where no SLO covers the resource"
+    why: "An error alarm only means something against what is normal for you."

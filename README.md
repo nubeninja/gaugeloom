@@ -184,7 +184,7 @@ claude plugin marketplace remove gaugeloom-solo        # optional
 ```
 
 Inside a session, use `/plugin` for the same actions and `/reload-plugins` after an update.
-Install from this marketplace or from Armory, not both, or the skill loads twice. Uninstalling
+Install from this marketplace only, or the skill loads twice. Uninstalling
 leaves your generated output folders in place.
 
 ## Run the engine yourself

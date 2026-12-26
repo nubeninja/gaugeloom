@@ -81,7 +81,9 @@ different failure cases). Nothing found: say so in one line.
 
 Then run `questions --no-iac` and, in the same message, say which IaC file you need next and why,
 and ask those questions (see "Asking" below). Do not ask `dashboard_home` yet; it depends on discovery.
-Nothing about the stack is known at this point: do not state regions, environments or existing monitoring.
+Nothing about the stack is known at this point: do not state regions, environments or existing monitoring
+unless you cite the document and line that says so. In the commands you give for the plan or state JSON,
+write placeholders (`<workspace>`, `<region>`, `<env>`) and ask the user which one to cover first.
 
 ### 1. Get machine-readable IaC
 

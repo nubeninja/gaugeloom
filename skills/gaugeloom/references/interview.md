@@ -64,12 +64,11 @@ pick any of the four. Grafana answers add the `grafana` output, so they never co
 >
 > **Core**
 > 1. What does downtime cost: revenue, regulated, or internal only? *(default: internal)*. This sets how strict and how loud the alerts are.
-> 2. Your ADR sets 99.95% availability and p99 under 300 ms for prod-orders-api (POST /orders, GET /orders/{id}). Keep that as the SLO, change it, or ignore it?
-> 3. README.md line 3 says the SLA is 99.9% a month. Keep it? How is it measured, and what is the penalty?
+> 2. Keep all 3 documented values (SLA 99.9% a month; SLO 99.95% and p99 under 300 ms for prod-orders-api), or review them one by one?
 > 3. …
 >
 > **Your resources**
-> 5. For prod-orders: how long can it be down (RTO), and how much data can you lose (RPO)?
+> 4. For prod-orders: how long can it be down (RTO), and how much data can you lose (RPO)?
 > …
 >
 > After these: deploy cadence, last incident and budget, then any follow-ups your answers unlock (the SLO window and what happens when the error budget runs out).

@@ -42,18 +42,22 @@ are about not doing its work by hand.
 
 Python 3.10+ and PyYAML; ask before installing either.
 
-```bash
-GL="python3 <directory of this SKILL.md>/scripts/run.py"   # plugin: ${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom
-$GL evidence <repo-dir> -o out                     # SLA/SLO/targets already in the repo, cited
-$GL questions --no-iac -o out --evidence out/evidence.json      # core questions, before any IaC
-$GL units <repo-dir>                               # Terragrunt units (file names only)
-$GL inventory <iac...> [--k8s <manifests...>] -o inventory.json
-$GL questions inventory.json -o out --answers out/answers.yaml --evidence out/evidence.json [--hints openapi.yaml README.md]
-$GL design inventory.json out/answers.yaml -o out --preview      # review files only
-$GL design inventory.json out/answers.yaml -o out [--budget 15]  # after approval: code + checks
-$GL learn out edits.json [--generalize]            # alert changes the user asked for in chat
-$GL check out                                      # re-run offline checks
-$GL all <iac...> --answers answers.yaml -o out     # inventory + preview + check (--approved for code)
+Every command below is `python3 "<directory of this SKILL.md>/scripts/run.py" <command>` (in the plugin the
+directory is `${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom`). Write it out in full each time: `run.py` here is
+shorthand, and a shell variable set in one call is gone in the next. Everything goes to `gaugeloom-out/`,
+where the slash commands look for it, unless the user names another folder; then use that one throughout.
+
+```text
+run.py evidence <repo-dir> -o gaugeloom-out        # SLA/SLO/targets already in the repo, cited
+run.py questions --no-iac -o gaugeloom-out --evidence gaugeloom-out/evidence.json   # core questions, before any IaC
+run.py units <repo-dir>                            # Terragrunt units (file names only)
+run.py inventory <iac...> [--k8s <manifests...>] -o gaugeloom-out/inventory.json
+run.py questions gaugeloom-out/inventory.json -o gaugeloom-out --answers gaugeloom-out/answers.yaml --evidence gaugeloom-out/evidence.json [--hints openapi.yaml README.md]
+run.py design gaugeloom-out/inventory.json gaugeloom-out/answers.yaml -o gaugeloom-out --preview      # review files only
+run.py design gaugeloom-out/inventory.json gaugeloom-out/answers.yaml -o gaugeloom-out [--budget 15]  # after approval: code + checks
+run.py learn gaugeloom-out gaugeloom-out/edits.json [--generalize]   # alert changes the user asked for in chat
+run.py check gaugeloom-out                         # re-run offline checks
+run.py all <iac...> --answers gaugeloom-out/answers.yaml -o gaugeloom-out   # inventory + preview + check (--approved for code)
 ```
 
 ## Workflow
@@ -63,7 +67,7 @@ and follow every hard rule above.
 
 ### 0. Evidence, then the questions that need no IaC
 
-Run `evidence <repo> -o out`. It cites every SLA, SLO, latency, error-rate, RTO, RPO and capacity
+Run `evidence <repo> -o gaugeloom-out`. It cites every SLA, SLO, latency, error-rate, RTO, RPO and capacity
 number in the repo's docs, specs, rule files and autoscalers. A pattern cannot tell "we promise
 99.9%" from "S3 offers 99.99%", so drop quotes that are not about this service, then show the user
 the rest grouped (SLA, SLOs, recovery, capacity) with file and line, and both sides of any
@@ -89,13 +93,13 @@ format: check that, do not design from it.
 
 ### 3. Finish the interview
 
-Run `questions inventory.json --answers out/answers.yaml --evidence out/evidence.json` (add `--hints`
+Run `questions` on the inventory with `--answers` and `--evidence` as listed above (add `--hints`
 for an OpenAPI file or a README naming external services). Lead with discovery, then ask
 `dashboard_home` first, showing the engine's recommendation and its reason (never recommend another),
 plus its `notes`. Then ask the rest by layer, core first, and mention `inferred_from_iac` so the user
 can correct it.
 
-Write each answer into `out/answers.yaml` in its `answer` shape, remove its id from `_unanswered`,
+Write each answer into `gaugeloom-out/answers.yaml` in its `answer` shape, remove its id from `_unanswered`,
 and record a kept document value under `_sources` (id: file:line). Re-run `questions --answers` until a
 round returns no follow-ups. Keep SLI (what is measured), SLO (`journeys`, `slo_window`, the internal
 target) and SLA (`sla`, the customer promise) apart; if the engine warns that an SLO is not stricter

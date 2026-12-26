@@ -7,6 +7,12 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+### Fixed
+
+- The update instructions in the README and the release notes now include
+  `claude plugin update gaugeloom@gaugeloom-solo` and a restart. Refreshing the marketplace alone
+  left the installed plugin on its old version.
+
 ## [0.1.0-beta.4] - 2026-12-26
 
 ### Fixed

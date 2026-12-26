@@ -1,7 +1,7 @@
 ---
 description: Re-run gaugeloom's offline checks on a generated output folder
 argument-hint: "[output folder]"
-allowed-tools: Bash(python3:*), Read
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom/scripts/run.py" check:*), Read
 ---
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom/scripts/run.py" check <folder>`, where the folder is `$ARGUMENTS` or, if empty, `gaugeloom-out/`.

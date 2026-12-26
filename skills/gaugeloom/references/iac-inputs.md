@@ -40,9 +40,9 @@ so when the stack is multi-region (for example an Aurora global database or a fa
 
 ## Terragrunt
 
-A repo with `terragrunt.hcl` files (`$GL units <repo>` lists them) is many root modules, so there is no
+A repo with `terragrunt.hcl` files (`run.py units <repo>` lists them) is many root modules, so there is no
 single plan. Each unit is one plan or state JSON; pass them all to one `inventory` run, named after the
-unit (`$GL inventory app=app.json db=db.json`, or paths whose folder names are the units). Never read
+unit (`run.py inventory app=app.json db=db.json`, or paths whose folder names are the units). Never read
 the HCL to guess values. Ask before planning, because it needs credentials and reads the remote state.
 Check the commands against `terragrunt run --help` for the installed version:
 

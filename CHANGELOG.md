@@ -7,6 +7,25 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-26
+
+### Fixed
+
+- A run started with a plain request now writes to `gaugeloom-out/`, the folder `/gaugeloom:apply`,
+  `check`, `learn` and `proposal` read by default. It used `out/`, so those commands could not find it.
+- `/gaugeloom:quick` and `/gaugeloom:review` create their output folder first and spell out the full
+  engine command. As written before, the first step could fail.
+
+### Changed
+
+- `/gaugeloom:check` pre-approves only gaugeloom's own check command, not every Python command.
+- `/gaugeloom:review` and `/gaugeloom:proposal` no longer mention default numbers: an unanswered
+  number leaves its alarm waiting.
+- Values found in your documents are confirmed as one batch in the interview's sample message too.
+- `/gaugeloom:help` lists rendered Kubernetes manifests as an input.
+
+There is no 0.1.0-beta.3 release; that number was skipped.
+
 ## [0.1.0-beta.2] - 2026-12-08
 
 The first public beta of gaugeloom. It reads your AWS infrastructure code, asks only what the code

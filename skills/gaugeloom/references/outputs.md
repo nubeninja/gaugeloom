@@ -24,8 +24,9 @@ All files are written under the output directory. Nothing is deployed.
 
 `design --preview` writes only `preview/dashboard.html`, `metrics-and-alerts.md`, `observability-design.md`
 and `design.json`. The preview is drawn as CloudWatch or Grafana from `dashboard_home`, on the same
-24-column grid as the generated dashboard. Its fields are editable; Export edits gives `edits.json`;
-`run.py learn OUT edits.json [--generalize]` writes `overrides.yaml` (per-alert edits, plus learned rules
+24-column grid as the generated dashboard. Changes are asked for in chat: Claude writes
+`edits.json` (`references/review.md`, "Changing an alert"); a file from the page's Export edits button works
+too, but do not send users there. `run.py learn OUT OUT/edits.json [--generalize]` writes `overrides.yaml` (per-alert edits, plus learned rules
 for every alert on the same resource type and metric). Overrides are applied on the next `design` and
 are exempt from the alert budget. design.json records a hash of each generated code file; a re-run
 refuses to overwrite a file you changed unless `--force` is passed.

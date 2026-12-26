@@ -7,11 +7,15 @@ Review the observability that already exists in: $ARGUMENTS
 
 The user wants an audit, not a new design. Use the engine for every fact; do not judge from memory.
 
-1. Get the machine-readable IaC as SKILL.md step 1 says. With `GL=python3 "${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom/scripts/run.py"` and
-   `OUT` = `gaugeloom-review/`, run `$GL inventory <iac...> -o $OUT/inventory.json`, then
-   `$GL questions $OUT/inventory.json -o $OUT` and
-   `$GL design $OUT/inventory.json $OUT/answers.yaml -o $OUT --preview` (defaults; preview files only).
-2. Report from `$OUT/design.json` and `$OUT/observability-design.md`, in this order:
+1. Get the machine-readable IaC as SKILL.md step 1 says. Then run these (`run.py` is
+   shorthand for `python3 "${CLAUDE_PLUGIN_ROOT}/skills/gaugeloom/scripts/run.py" <command>`; write it
+   out in full each time):
+   - `mkdir -p gaugeloom-review` (the first command does not create it)
+   - `run.py inventory <iac...> -o gaugeloom-review/inventory.json`
+   - `run.py questions gaugeloom-review/inventory.json -o gaugeloom-review`
+   - `run.py design gaugeloom-review/inventory.json gaugeloom-review/answers.yaml -o gaugeloom-review --preview`
+     (preview files only; unanswered numbers stay null, so their alarms wait)
+2. Report from `gaugeloom-review/design.json` and `gaugeloom-review/observability-design.md`, in this order:
    - **What is there**: `existing` alarms, dashboards, log groups and signals (X-Ray, Container Insights,
      canaries, vendor agents), in a few lines.
    - **Gaps**: resources in `coverage` that nothing watches, with the reason; journeys with no SLO.

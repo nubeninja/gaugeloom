@@ -5,8 +5,8 @@ allowed-tools: Read
 
 Show this, then answer any question about it in plain language:
 
-gaugeloom reads AWS infrastructure as code (CloudFormation, CDK, SAM, Terraform, OpenTofu, Terragrunt),
-asks only what the code cannot tell it, and designs a budgeted alert set, dashboards and SLOs for
+gaugeloom reads AWS infrastructure as code (CloudFormation, CDK, SAM, Terraform, OpenTofu, Terragrunt)
+and rendered Kubernetes manifests, asks only what the code cannot tell it, and designs a budgeted alert set, dashboards and SLOs for
 CloudWatch, Prometheus with YACE, and Grafana. It never calls AWS and never deploys.
 
 | Command | What it does |

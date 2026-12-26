@@ -18,7 +18,7 @@ Write a proposal from the gaugeloom design for: $ARGUMENTS
    - **Who is affected**: on-call answer, where pages and tickets go.
    - **Rollout**: preview reviewed, deploy the stack or apply `iac-patch/` in a non-production
      environment first, the alarms still waiting on an answer, parameters to fill.
-   - **Decisions needed**: the open items (assumed defaults, parameters, Tier 2 metrics to accept).
+   - **Decisions needed**: the open items (alarms waiting on an answer, assumed routing choices, parameters, Tier 2 metrics to accept).
    - For `pr`: format it as a pull request description with a short checklist.
    - For `manager`: lead with risk reduced and on-call load, keep metric names out of the first half.
 3. Show the file path and the first lines. Do not open a pull request or send anything.

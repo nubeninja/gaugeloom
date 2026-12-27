@@ -16,6 +16,9 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
   notifying someone. It is now reported as silent, and the suggested fix for a switched-off alarm
   switches it on without replacing your own actions.
 - Metric math alarms now count for the resources they read.
+- An alarm on a target group no longer counts as an alarm on its load balancer.
+- An alarm with no action of its own is no longer called silent when a composite alarm notifies for it,
+  as in the SLO alarms gaugeloom generates.
 
 ## [0.1.0-beta.5] - 2026-12-26
 

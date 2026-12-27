@@ -1083,6 +1083,100 @@ def test_metric_math_alarm_counts_for_the_resources_it_reads(tmp_path):
     assert _today(inv)[0]["prod-db"] == "alarmed"
 
 
+def test_target_group_alarm_does_not_cover_its_load_balancer(tmp_path):
+    lb, tg = "aws_lb.web", "aws_lb_target_group.web"
+    values = {"namespace": "AWS/ApplicationELB", "metric_name": "TargetResponseTime", "alarm_actions": [TOPIC]}
+    both = {"dimensions": {"references": [f"{lb}.arn_suffix", lb, f"{tg}.arn_suffix", tg]}}
+    today, _ = _today(_tf_alarm_inv(tmp_path, values, both))
+    assert (today["prod-web-tg"], today["prod-web-alb"]) == ("alarmed", "none")
+    today, _ = _today(_tf_alarm_inv(tmp_path, values, {"dimensions": {"references": [f"{lb}.arn_suffix", lb]}}))
+    assert (today["prod-web-tg"], today["prod-web-alb"]) == ("none", "alarmed")
+
+
+COMPOSITE_RULES = {
+    "by name": ('ALARM("prod-db-cpu") AND ALARM("other")', True),
+    "by name, no quotes": ("ALARM(prod-db-cpu)", True),
+    "by ARN": ('ALARM("arn:aws:cloudwatch:eu-west-1:123456789012:alarm:prod-db-cpu")', True),
+    "another alarm": ('ALARM("prod-db-cpu-2")', False),
+    "only mutes": ('ALARM("other") AND NOT ALARM("prod-db-cpu")', False),
+    "only mutes, in a group": ('ALARM("other") AND NOT (ALARM("prod-db-cpu") OR ALARM("x"))', False),
+    "waits for OK": ('ALARM("other") AND OK("prod-db-cpu")', False),
+}
+
+
+def _tf_composite(rule, actions=(TOPIC,), refs=(), name="parent", **values):
+    def add(planned, config, alarm):
+        addr = f"aws_cloudwatch_composite_alarm.{name}"
+        base = {"address": addr, "mode": "managed", "type": "aws_cloudwatch_composite_alarm", "name": name}
+        known = {"alarm_name": name, "alarm_actions": list(actions), **({"alarm_rule": rule} if rule else {}), **values}
+        planned.append({**base, "values": known})
+        config.append({**base, "expressions": {"alarm_rule": {"references": list(refs)}}})
+
+    return add
+
+
+@pytest.mark.parametrize("rule, notifies", COMPOSITE_RULES.values(), ids=COMPOSITE_RULES)
+def test_child_of_a_notifying_composite_alarm_is_not_silent(rule, notifies, tmp_path):
+    inv = _tf_alarm_inv(tmp_path, edit=_tf_composite(rule))
+    assert inv["existing_alarms"][0]["has_actions"] is notifies
+    d = design.design(inv, answers_for("three-tier"))
+    assert [i["type"] for i in d["improvements"]].count("fix_alarm") == (0 if notifies else 1)
+    assert _today(inv)[0]["prod-db"] == ("alarmed" if notifies else "silent")
+
+
+def test_composite_alarm_that_notifies_nobody_does_not_help_its_children(tmp_path):
+    rule = 'ALARM("prod-db-cpu")'
+    for edit in (_tf_composite(rule, actions=()), _tf_composite(rule, actions_enabled=False)):
+        assert _tf_alarm_inv(tmp_path, edit=edit)["existing_alarms"][0]["has_actions"] is False
+
+
+def test_composite_alarm_reached_through_another_composite(tmp_path):
+    def add(*a):
+        _tf_composite('ALARM("prod-db-cpu")', actions=(), name="middle")(*a)
+        _tf_composite('ALARM("middle")', name="top")(*a)
+
+    assert _tf_alarm_inv(tmp_path, edit=add)["existing_alarms"][0]["has_actions"] is True
+
+
+def test_composite_rule_not_known_before_apply_uses_its_references(tmp_path):
+    def add(planned, config, alarm):
+        _tf_composite(None, refs=[f"{alarm['address']}.arn", alarm["address"]])(planned, config, alarm)
+
+    inv = _tf_alarm_inv(tmp_path, edit=add)
+    assert inv["existing_alarms"][0]["has_actions"] is True
+    assert any("parent" in w and "rule" in w for w in inv["warnings"])
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"Fn::Sub": 'ALARM("${DbCpuAlarm}")'},
+        {"Fn::Join": ["", ['ALARM("', {"Fn::GetAtt": ["DbCpuAlarm", "Arn"]}, '")']]},  # what CDK writes
+        'ALARM("prod-db-cpu")',
+    ],
+    ids=["sub", "cdk join", "name"],
+)
+def test_cloudformation_child_of_a_composite_alarm_is_not_silent(rule, tmp_path):
+    cfn = inventory.load_cfn_file(FIXTURES / "three-tier" / "cloudformation.yaml")
+    props = {"AlarmName": "parent", "AlarmRule": rule, "AlarmActions": [TOPIC]}
+    cfn["Resources"]["Parent"] = {"Type": "AWS::CloudWatch::CompositeAlarm", "Properties": props}
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(cfn))
+    assert inventory.build_inventory([path])["existing_alarms"][0]["has_actions"] is True
+    props["AlarmRule"] = {"Fn::Sub": 'ALARM("x") AND NOT ALARM("${DbCpuAlarm}")'}
+    path.write_text(json.dumps(cfn))
+    assert inventory.build_inventory([path])["existing_alarms"][0]["has_actions"] is False
+
+
+def test_generated_slo_alarms_are_not_reported_as_silent(tmp_path):
+    d = design.design(inv_for("serverless-api"), answers_for("serverless-api"))
+    path = tmp_path / "alarms.json"
+    path.write_text(json.dumps(generate.cloudwatch_alarms(d)))
+    alarms = inventory.build_inventory([path])["existing_alarms"]
+    children = [a for a in alarms if a["name"].endswith(("-long", "-short"))]
+    assert children and all(a["has_actions"] for a in children)
+
+
 @pytest.mark.parametrize(
     "db_ids, alarm_id, ref, alarmed",
     [

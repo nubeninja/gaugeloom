@@ -26,8 +26,8 @@ The user wants an audit, not a new design. Use the engine for every fact; do not
      Always report `none` and `silent` as gaps. Add "check first" to a `none` resource only when an
      alarm in `coverage.unmatched_alarms` has the namespace of that resource type (an `AWS/RDS` alarm
      for a database): it could not be tied to a resource. An unrelated one (`AWS/Billing`, a log
-     metric) changes nothing. If `existing` shows a composite alarm, add that a silent alarm may
-     notify through it.
+     metric) changes nothing. An alarm that notifies through a composite alarm already counts as
+     `alarmed`.
    - **Fixes to what exists**: every item in `improvements` (alarm with no action, log group with no
      retention, missing access logs, tracing off), each with its exact change.
    - **IaC risks**: `risks` (for example an async Lambda with no DLQ).

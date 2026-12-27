@@ -409,6 +409,18 @@ def _cfn_alarm_actions(lid: str, props: dict, inv: dict, r: _CfnResolver) -> lis
     return [a for a in actions if a not in (None, "", unresolved("AWS::NoValue"))]
 
 
+def _cfn_rule_text(value: Any, r: _CfnResolver) -> str:
+    """A composite alarm's rule as text, with alarms named by reference left in as ${LogicalId}."""
+    if isinstance(value, dict) and len(value) == 1:
+        ((fn, arg),) = value.items()
+        if fn == "Fn::Join" and isinstance(arg, list) and len(arg) == 2 and isinstance(arg[1], list):
+            return str(arg[0]).join(_cfn_rule_text(v, r) for v in arg[1])
+        if fn == "Fn::GetAtt" or (fn == "Ref" and arg in r.resources):
+            return "".join(f"${{{lid}}}" for lid in _refs_in(value))
+    text = str(r.resolve(value))
+    return text[len("<unresolved:sub:") : -1] if text.startswith("<unresolved:sub:") else text
+
+
 def _refs_in(value: Any) -> set[str]:
     """Logical IDs referenced anywhere inside a CloudFormation value."""
     found: set[str] = set()
@@ -499,6 +511,15 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
         rtype = res.get("Type", "")
         props = res.get("Properties") or {}
         _cfn_observability(lid, rtype, props, r, inv)
+        if rtype == "AWS::CloudWatch::CompositeAlarm":
+            inv.setdefault("_composites", []).append(
+                {
+                    "id": lid,
+                    "name": r.resolve(props.get("AlarmName")),
+                    "rule": _cfn_rule_text(props.get("AlarmRule"), r),
+                    "notifies": not _silent_because(_cfn_alarm_actions(lid, props, inv, r), r.resolve(props.get("ActionsEnabled"))),
+                }
+            )
         inv["read"]["total"] += 1
         if rtype in obs.CFN_OBS_TYPES or rtype.startswith(tuple(obs.CFN_TOOL_PREFIXES)):
             inv["read"]["observability"] += 1
@@ -1181,6 +1202,17 @@ def _read_tf_plan(plan: dict, inv: dict) -> None:
             return default
 
         _tf_observability(addr, rtype, values, inv)
+        if rtype == "aws_cloudwatch_composite_alarm":
+            actions = values.get("alarm_actions", exprs.get("alarm_actions"))
+            inv.setdefault("_composites", []).append(
+                {
+                    "id": addr,
+                    "name": values.get("alarm_name"),
+                    "rule": values.get("alarm_rule"),
+                    "refs": _tf_refs(exprs.get("alarm_rule"), prefix),
+                    "notifies": not _silent_because(actions, values.get("actions_enabled")),
+                }
+            )
         inv["read"]["total"] += 1
         if rtype in obs.TF_OBS_TYPES or rtype.startswith(tuple(obs.TF_TOOL_PREFIXES)):
             inv["read"]["observability"] += 1
@@ -1490,8 +1522,57 @@ def _route(inv: dict, api: str, method: str, path: str, target: str | None, **ex
     inv["routes"].append({"api": api, "method": method.upper(), "path": path, "target": target, **extra})
 
 
+_ALARM_STATE = re.compile(r"""ALARM\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']+?))\s*\)""")
+
+
+def _rule_alarms(rule: str) -> set[str]:
+    """The alarms that can set a composite alarm off: those it waits for in ALARM, not the ones that only mute it."""
+    text = re.sub(r"\bNOT\s+\w+\([^)]*\)", "", rule)
+    while m := re.search(r"\bNOT\s*\(", text):
+        depth, end = 1, m.end()
+        while depth and end < len(text):
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+        text = text[: m.start()] + text[end:]
+    names = {next(g for g in found if g) for found in _ALARM_STATE.findall(text) if any(found)}
+    return {re.sub(r"^\$\{([^}.]+)[^}]*\}$", r"\1", n).split(":alarm:")[-1] for n in names}
+
+
+def _notify_through_composites(inv: dict) -> None:
+    """An alarm with no action of its own still notifies when a composite alarm that waits for it does."""
+    composites = inv.pop("_composites", [])
+
+    def waits_for(parent: dict, alarm: dict) -> bool:
+        if parent["rule"]:
+            return bool(_rule_alarms(parent["rule"]) & {alarm["id"], alarm["name"]})
+        return _strip_index(alarm["id"]) in parent.get("refs", ())
+
+    for c in composites:
+        if not c["rule"]:
+            inv["warnings"].append(
+                f"{c['id']}: its rule is not known before apply, so every alarm it refers to is counted as able to set it off; check it"
+            )
+    notifying = [c for c in composites if c["notifies"]]
+    for parent in notifying:  # grows while it runs: a composite can wait for another composite
+        for c in composites:
+            if not c["notifies"] and waits_for(parent, c):
+                c["notifies"] = True
+                notifying.append(c)
+    for a in inv["existing_alarms"]:
+        if not a["has_actions"] and any(waits_for(p, a) for p in notifying):
+            a["has_actions"], a["silent_because"] = True, []
+
+
 def _finish(inv: dict) -> dict:
     ids = {r["id"]: r for r in inv["resources"]}
+    _notify_through_composites(inv)
+
+    # A target group's metrics carry its load balancer as a second dimension. Such an alarm watches the target group only.
+    kinds = {_strip_index(r["id"]): r["kind"] for r in inv["resources"]}
+    for a in inv["existing_alarms"]:
+        found = {t: kinds.get(_strip_index(t)) for t in a["targets"]}
+        if "target_group" in found.values():
+            a["targets"] = [t for t, kind in found.items() if kind not in ("load_balancer", "network_load_balancer")]
 
     # Terraform REST API paths and v2 integrations.
     rest_paths = inv.pop("_tf_rest_paths", {})

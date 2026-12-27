@@ -183,7 +183,10 @@ claude plugin uninstall gaugeloom@gaugeloom-solo       # uninstall
 claude plugin marketplace remove gaugeloom-solo        # optional
 ```
 
-Inside a session, use `/plugin` for the same actions and `/reload-plugins` after an update.
+An update needs both commands: the first refreshes the catalog, the second updates your installed
+copy. Restart Claude Code afterwards. If you installed the plugin for one project only, run the
+second command in that project's folder with `--scope project`.
+Inside a session, `/plugin` offers the same actions.
 Install from this marketplace only, or the skill loads twice. Uninstalling
 leaves your generated output folders in place.
 

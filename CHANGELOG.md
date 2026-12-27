@@ -7,6 +7,20 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-26
+
+### Fixed
+
+- The update instructions in the README and the release notes now include
+  `claude plugin update gaugeloom@gaugeloom-solo` and a restart. Refreshing the marketplace alone
+  left the installed plugin on its old version.
+- `questions --no-iac` no longer reports "regions: 1" or "no existing observability" when no
+  infrastructure has been read. It says what is not known yet.
+- The skill no longer reads `.tf` files to describe a stack or its gaps, and it stops and explains
+  when the engine cannot run instead of writing its own review.
+- The skill asks the engine's questions word for word, and reports every place where your documents
+  disagree.
+
 ## [0.1.0-beta.4] - 2026-12-26
 
 ### Fixed

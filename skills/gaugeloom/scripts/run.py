@@ -95,6 +95,8 @@ def cmd_evidence(args) -> int:
             + "; ".join(f"{v['value']}{v['unit'] or ''} ({', '.join(v['cites'][:2])})" for v in c["values"])
         )
     print("next: read each quote, drop the ones not about this service, and confirm the rest with the user")
+    if ev["conflicts"]:
+        print(f"tell the user about all {len(ev['conflicts'])} disagreement(s) above, or say why one is not a real conflict")
     return 0
 
 
@@ -102,6 +104,12 @@ def _evidence(path: str | None) -> list[dict]:
     if not path:
         return []
     return list((json.loads(Path(path).read_text()) or {}).get("items") or [])
+
+
+NOT_KNOWN_YET = (
+    "no IaC was read, so regions, environments, resources and existing alarms or dashboards are unknown; "
+    "do not state them and do not read .tf files to find out"
+)
 
 
 def cmd_questions(args) -> int:
@@ -136,6 +144,10 @@ def cmd_questions(args) -> int:
             print("after these are answered, run questions --answers again: an answer can unlock more follow-ups")
         return 0
     sel = questions.select(fa)
+    if args.no_iac:
+        # No IaC was read, so nothing was inferred: "1 region" or "no alarms" here would be a guess.
+        sel["inferred_from_iac"] = []
+        sel["not_known_yet"] = NOT_KNOWN_YET
     (out / "questions.yaml").write_text(generate.dump_yaml(sel))
     tmpl = questions.answers_template(sel)
     tmpl["_unanswered"] = sorted(tmpl)
@@ -147,6 +159,9 @@ def cmd_questions(args) -> int:
     n_ev = sum(1 for q in sel["questions"] if q.get("evidence"))
     print(f"round 1: {len(sel['questions'])} question(s), {n_ev} with evidence from your documents -> {out / 'questions.yaml'}")
     print(f"answers template -> {out / 'answers.yaml'}")
+    if args.no_iac:
+        print(f"not known yet: {NOT_KNOWN_YET}")
+    print("next: ask every question with its own wording, in this order")
     return 0
 
 

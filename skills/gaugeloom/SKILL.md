@@ -1,7 +1,7 @@
 ---
 name: gaugeloom
 description: Design AWS monitoring from infrastructure code. Generates CloudWatch alarms, dashboards, SLO burn-rate alerts, Grafana dashboards and Prometheus rules for a Terraform, OpenTofu, Terragrunt, CloudFormation, CDK, SAM or Kubernetes repo, after an interview on SLOs, SLAs and on-call and a dashboard preview. Use when the user asks what to monitor in a stack or repo, or wants alerts, alarms, dashboards, SLOs or observability for their infrastructure, even when the repo only has .tf files. Not for general Grafana, PromQL or CloudWatch help with no infrastructure code.
-version: 0.1.0-beta.4
+version: 0.1.0-beta.5
 ---
 
 # gaugeloom: observability designed from infrastructure as code
@@ -17,16 +17,21 @@ are about not doing its work by hand.
 - **No live AWS.** Never run `aws`, `terraform apply`, `terragrunt apply`, `cdk deploy`, `sam deploy`,
   `helm`, `kubectl` or anything that changes infrastructure; the user deploys. `terraform plan` and
   `cdk synth` need credentials or run app code: the user runs them, or gives an explicit go-ahead.
-- **No HCL parsing.** Terraform and OpenTofu are read from state or plan JSON only;
-  `terragrunt.hcl` files are found by name, never read.
+- **No HCL reading, by the engine or by you.** Terraform and OpenTofu are known from state or plan JSON
+  only. Do not open, grep or summarize `.tf`, `.tfvars` or `.hcl` files to list resources, regions,
+  existing alarms or gaps, even as a preview of the result: say what is unknown until the JSON arrives.
+  Finding these files by name is fine. The one exception is step 5, to place approved changes.
 - **Never invent a number or a metric.** Thresholds come from the IaC, the project's documents
   (confirmed by the user), the interview, or a formula over those. A missing number leaves its alarm
   waiting ("Waiting on you" in the report); do not fill it in or suggest a "typical" value unless asked.
   Metric names come only from `data/metric-map.yaml` (verified against AWS docs; a wrong name gives a
   silently empty dashboard). Unresolved names, ARNs and IDs become stack parameters, not guesses.
-- **Never design from memory.** If the engine cannot run, say why and which file would let it run. If
-  the user insists on a sketch, use only metric-map names and label it "not engine-checked".
-- **The interview always happens**, and only the engine's questions, in its order, with its wording.
+- **Never design from memory.** If the engine cannot run (a denied Bash permission, no Python or PyYAML,
+  a missing file), stop: quote the error or the denied command, say what would let it run, and offer to
+  retry. Give no alarms, thresholds, gaps or review of your own in that reply. Only if the user then
+  asks for a sketch anyway, use only metric-map names and label it "not engine-checked".
+- **The interview always happens**, and only the engine's questions, in its order. Copy each `ask` and
+  option label word for word; add context after the question, never by rewriting it.
   A missing plan is no reason to skip it: the core questions need no IaC. Skip only when the user
   says to stop asking.
 - **Preview before code.** Every design run shows `preview/dashboard.html` first; code is generated
@@ -70,11 +75,15 @@ and follow every hard rule above.
 Run `evidence <repo> -o gaugeloom-out`. It cites every SLA, SLO, latency, error-rate, RTO, RPO and capacity
 number in the repo's docs, specs, rule files and autoscalers. A pattern cannot tell "we promise
 99.9%" from "S3 offers 99.99%", so drop quotes that are not about this service, then show the user
-the rest grouped (SLA, SLOs, recovery, capacity) with file and line, and both sides of any
-`conflicts`. Nothing found: say so in one line.
+the rest grouped (SLA, SLOs, recovery, capacity) with file and line. Mention every entry in `conflicts`:
+show both sides with file and line, or say in one line why it is not a real conflict (for example, two
+different failure cases). Nothing found: say so in one line.
 
 Then run `questions --no-iac` and, in the same message, say which IaC file you need next and why,
 and ask those questions (see "Asking" below). Do not ask `dashboard_home` yet; it depends on discovery.
+Nothing about the stack is known at this point: do not state regions, environments or existing monitoring
+unless you cite the document and line that says so. In the commands you give for the plan or state JSON,
+write placeholders (`<workspace>`, `<region>`, `<env>`) and ask the user which one to cover first.
 
 ### 1. Get machine-readable IaC
 

@@ -692,6 +692,7 @@ def test_core_questions_need_no_iac_and_the_iac_adds_the_rest(tmp_path):
     ids = [q["id"] for q in core["questions"]]
     assert ids == ["downtime_cost", "sla", "oncall", "tooling", "last_incident"]  # nothing that needs the IaC
     assert "dashboard_home" not in ids and "observability_outside_iac" not in ids
+    assert core["inferred_from_iac"] == [] and "no IaC was read" in core["not_known_yet"]  # never "regions: 1"
     inv = tmp_path / "inv.json"
     assert run.main(["inventory", str(FIXTURES / "three-tier" / "terraform.state.json"), "-o", str(inv)]) == 0
     answers = out / "answers.yaml"
@@ -703,6 +704,25 @@ def test_core_questions_need_no_iac_and_the_iac_adds_the_rest(tmp_path):
     merged = yaml.safe_load(answers.read_text())
     assert set(new) <= set(merged) and set(new) <= set(merged["_unanswered"])
     assert run.main(["questions", "-o", str(out)]) == 2  # needs an inventory or --no-iac
+
+
+def test_questions_with_an_inventory_still_state_what_the_iac_says(tmp_path):
+    run = _run()
+    inv, out = tmp_path / "inv.json", tmp_path / "out"
+    assert run.main(["inventory", str(FIXTURES / "three-tier" / "terraform.state.json"), "-o", str(inv)]) == 0
+    assert run.main(["questions", str(inv), "-o", str(out)]) == 0
+    doc = yaml.safe_load((out / "questions.yaml").read_text())
+    assert any(n.startswith("regions:") for n in doc["inferred_from_iac"]) and "not_known_yet" not in doc
+
+
+def test_evidence_asks_for_every_disagreement_to_be_reported(tmp_path, capsys):
+    run = _run()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text("The RTO for this service is 5 minutes.\n")
+    (tmp_path / "docs" / "b.md").write_text("The RTO for this service is 60 minutes.\n")
+    assert run.main(["evidence", str(tmp_path / "docs"), "-o", str(tmp_path / "out")]) == 0
+    text = capsys.readouterr().out
+    assert "documents disagree on rto" in text and "tell the user about all 1 disagreement(s)" in text
 
 
 def test_all_writes_code_only_after_approval(tmp_path):

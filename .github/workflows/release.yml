@@ -112,7 +112,16 @@ jobs:
           /plugin install gaugeloom@gaugeloom-solo
           \`\`\`
 
-          Already installed: \`/plugin marketplace update gaugeloom-solo\`, then \`/reload-plugins\`.
+          Already installed? Run both commands in a terminal, then restart Claude Code:
+
+          \`\`\`
+          claude plugin marketplace update gaugeloom-solo
+          claude plugin update gaugeloom@gaugeloom-solo
+          \`\`\`
+
+          If you installed it for one project only, run the second command in that project's folder
+          with \`--scope project\`.
+
           Verify the archive: \`gh attestation verify gaugeloom-${TAG}.tar.gz --repo ${GITHUB_REPOSITORY}\`
           EOF
       - name: Create the release

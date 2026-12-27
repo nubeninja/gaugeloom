@@ -31,7 +31,9 @@ and the marketplace ref always carry the same version; CI and the release workfl
 mismatch. The marketplace entry carries no `version` of its own (plugin.json wins anyway).
 
 Third-party marketplaces do not auto-update by default, so release notes always repeat the
-update commands (`/plugin marketplace update gaugeloom-solo`, then `/reload-plugins`).
+update commands: `claude plugin marketplace update gaugeloom-solo`, then
+`claude plugin update gaugeloom@gaugeloom-solo`, then a restart of Claude Code. The first command
+only refreshes the catalog; without the second, the installed plugin stays on its old version.
 
 ## Version numbers
 

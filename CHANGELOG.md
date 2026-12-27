@@ -7,7 +7,7 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
-## [0.1.0-beta.6] - 2026-12-27
+## [0.1.0-beta.7] - 2026-12-27
 
 ### Fixed
 
@@ -23,6 +23,8 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
   as in the SLO alarms gaugeloom generates.
 - Generated CloudFormation files no longer use YAML aliases (`&id001`), which CloudFormation does not support
   according to its user guide. Repeated values are written out in full. Regenerate `alarms.yaml` to get this.
+
+There is no 0.1.0-beta.6 release; that number was skipped because its tag was pushed too early.
 
 ## [0.1.0-beta.5] - 2026-12-26
 

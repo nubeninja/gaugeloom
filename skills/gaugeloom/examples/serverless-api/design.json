@@ -1315,54 +1315,75 @@
    {
     "resource": "prod-orders-api",
     "kind": "apigw_rest_api",
-    "title": "API Gateway REST API"
+    "title": "API Gateway REST API",
+    "resource_id": "aws_api_gateway_rest_api.orders",
+    "today": "none"
    },
    {
     "resource": "prod-orders",
     "kind": "dynamodb_table",
-    "title": "DynamoDB table"
+    "title": "DynamoDB table",
+    "resource_id": "aws_dynamodb_table.orders",
+    "today": "none"
    },
    {
     "resource": "prod-nightly-report",
     "kind": "event_rule",
-    "title": "EventBridge rule"
+    "title": "EventBridge rule",
+    "resource_id": "aws_cloudwatch_event_rule.nightly",
+    "today": "none"
    },
    {
     "resource": "prod-create-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.create_order",
+    "today": "none"
    },
    {
     "resource": "prod-fulfil-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.fulfil_order",
+    "today": "none"
    },
    {
     "resource": "prod-get-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.get_order",
+    "today": "none"
    },
    {
     "resource": "prod-nightly-report",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.nightly_report",
+    "today": "none"
    },
    {
     "resource": "prod-alerts",
     "kind": "sns_topic",
-    "title": "SNS topic"
+    "title": "SNS topic",
+    "resource_id": "aws_sns_topic.alerts",
+    "today": "none"
    },
    {
     "resource": "prod-orders-dlq",
     "kind": "sqs_queue",
-    "title": "SQS queue"
+    "title": "SQS queue",
+    "resource_id": "aws_sqs_queue.orders_dlq",
+    "today": "none"
    },
    {
     "resource": "prod-orders-queue",
     "kind": "sqs_queue",
-    "title": "SQS queue"
+    "title": "SQS queue",
+    "resource_id": "aws_sqs_queue.orders",
+    "today": "none"
    }
   ],
+  "unmatched_alarms": [],
   "left_out": [
    {
     "resource": "v1",

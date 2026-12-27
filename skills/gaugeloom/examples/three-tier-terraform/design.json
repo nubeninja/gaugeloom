@@ -939,29 +939,40 @@
    {
     "resource": "prod-web",
     "kind": "ecs_service",
-    "title": "ECS service"
+    "title": "ECS service",
+    "resource_id": "aws_ecs_service.web",
+    "today": "none"
    },
    {
     "resource": "prod-web-alb",
     "kind": "load_balancer",
-    "title": "Application Load Balancer"
+    "title": "Application Load Balancer",
+    "resource_id": "aws_lb.web",
+    "today": "none"
    },
    {
     "resource": "prod-db",
     "kind": "rds_instance",
-    "title": "RDS instance"
+    "title": "RDS instance",
+    "resource_id": "aws_db_instance.main",
+    "today": "silent"
    },
    {
     "resource": "prod-web-alerts",
     "kind": "sns_topic",
-    "title": "SNS topic"
+    "title": "SNS topic",
+    "resource_id": "aws_sns_topic.alerts",
+    "today": "none"
    },
    {
     "resource": "prod-web-tg",
     "kind": "target_group",
-    "title": "Target group"
+    "title": "Target group",
+    "resource_id": "aws_lb_target_group.web",
+    "today": "none"
    }
   ],
+  "unmatched_alarms": [],
   "left_out": [
    {
     "resource": "prod-cluster",

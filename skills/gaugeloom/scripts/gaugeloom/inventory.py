@@ -394,6 +394,21 @@ class _CfnResolver:
         return unresolved(fn)
 
 
+def _silent_because(listed: Any, enabled: Any) -> list[str]:
+    """Why an alarm notifies nobody; empty when it does notify."""
+    off = str(enabled).lower() == "false"  # CloudFormation allows the text "false"
+    return ([] if listed else ["no_actions"]) + (["actions_disabled"] if off else [])
+
+
+def _cfn_alarm_actions(lid: str, props: dict, inv: dict, r: _CfnResolver) -> list:
+    """The alarm actions left once parameters are resolved: an empty parameter or AWS::NoValue is no action."""
+    actions = r.resolve(props.get("AlarmActions"))
+    actions = actions if isinstance(actions, list) else [actions]
+    if unresolved("condition") in [*actions, r.resolve(props.get("ActionsEnabled"))]:
+        inv["warnings"].append(f"{lid}: whether this alarm notifies anyone depends on a condition; it is counted as notifying, so check it")
+    return [a for a in actions if a not in (None, "", unresolved("AWS::NoValue"))]
+
+
 def _refs_in(value: Any) -> set[str]:
     """Logical IDs referenced anywhere inside a CloudFormation value."""
     found: set[str] = set()
@@ -638,17 +653,19 @@ def _read_cfn_template(template: dict, inv: dict, parameters: dict | None) -> No
             if fn:
                 _rel(inv, fn, "async_config", fn)
         elif rtype == "AWS::CloudWatch::Alarm":
+            silent = _silent_because(_cfn_alarm_actions(lid, props, inv, r), r.resolve(props.get("ActionsEnabled")))
             inv["existing_alarms"].append(
                 {
                     "id": lid,
                     "name": r.resolve(props.get("AlarmName")),
                     "namespace": r.resolve(props.get("Namespace")),
                     "metric": r.resolve(props.get("MetricName")),
-                    "targets": sorted(_refs_in(props.get("Dimensions"))),
+                    "targets": sorted(_refs_in(props.get("Dimensions")) | _refs_in(props.get("Metrics"))),
                     "stat": r.resolve(props.get("Statistic") or props.get("ExtendedStatistic")),
                     "threshold": _num_or_none(r.resolve(props.get("Threshold"))),
                     "comparison": r.resolve(props.get("ComparisonOperator")),
-                    "has_actions": bool(props.get("AlarmActions")),
+                    "has_actions": not silent,
+                    "silent_because": silent,
                 }
             )
 
@@ -1312,17 +1329,21 @@ def _tf_relations(rtype: str, addr: str, exprs: dict, prefix: str, inv: dict, va
         if fn:
             _rel(inv, fn, "async_config", fn)
     elif rtype == "aws_cloudwatch_metric_alarm":
+        # The planned value decides. An expression alone proves nothing (the variable may be empty), so it counts
+        # only when the value is not in the plan yet, such as a topic created in the same plan.
+        silent = _silent_because(values.get("alarm_actions", exprs.get("alarm_actions")), values.get("actions_enabled"))
         inv["existing_alarms"].append(
             {
                 "id": addr,
                 "name": values.get("alarm_name"),
                 "namespace": values.get("namespace"),
                 "metric": values.get("metric_name"),
-                "targets": sorted(_tf_refs(exprs.get("dimensions"), prefix)),
+                "targets": sorted(_tf_refs(exprs.get("dimensions"), prefix) | _tf_refs(exprs.get("metric_query"), prefix)),
                 "stat": values.get("statistic") or values.get("extended_statistic"),
                 "threshold": _num_or_none(values.get("threshold")),
                 "comparison": values.get("comparison_operator"),
-                "has_actions": bool(values.get("alarm_actions")) or bool(exprs.get("alarm_actions")),
+                "has_actions": not silent,
+                "silent_because": silent,
             }
         )
 

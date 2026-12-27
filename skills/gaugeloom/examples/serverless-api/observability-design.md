@@ -22,9 +22,15 @@ Each comes with the exact change in your IaC format in the list above; nothing i
 
 ## Coverage
 
-Read 21 resources from the IaC: 10 watched, 1 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 8 that only wire others together (routes, subscriptions, add-ons), 2 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
+Read 21 resources from the IaC: 10 watched by this design, 1 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 8 that only wire others together (routes, subscriptions, add-ons), 2 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
 
 - API Gateway stage `v1`: Watched through its API (the Stage dimension).
+
+Today, before this design, of the resources it watches:
+
+- 10 with no alarm in this IaC: API Gateway REST API `prod-orders-api`, DynamoDB table `prod-orders`, EventBridge rule `prod-nightly-report`, Lambda function `prod-create-order`, Lambda function `prod-fulfil-order`, Lambda function `prod-get-order`, Lambda function `prod-nightly-report`, SNS topic `prod-alerts`, SQS queue `prod-orders-dlq`, SQS queue `prod-orders-queue`
+- 0 with only silent alarms
+- 0 with an alarm that takes an action
 
 ## Service levels: SLI, SLO and SLA
 

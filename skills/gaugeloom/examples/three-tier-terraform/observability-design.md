@@ -22,10 +22,16 @@ Each comes with the exact change in your IaC format in `iac-patch/changes.md`; n
 
 ## Coverage
 
-Read 10 resources from the IaC: 5 watched, 2 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 2 that only wire others together (routes, subscriptions, add-ons), 1 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
+Read 10 resources from the IaC: 5 watched by this design, 2 read but not watched (reasons below), 0 of a type gaugeloom does not know yet, 2 that only wire others together (routes, subscriptions, add-ons), 1 with no metrics of their own (IAM, networking, policies) and 0 observability resources (dashboards, alarms, log settings).
 
 - ECS cluster `prod-cluster`: Watched through its services.
 - Scaling target `prod-web-scaling`: Scaling settings, no metrics of its own.
+
+Today, before this design, of the resources it watches:
+
+- 4 with no alarm in this IaC: ECS service `prod-web`, Application Load Balancer `prod-web-alb`, SNS topic `prod-web-alerts`, Target group `prod-web-tg`
+- 1 with only silent alarms: RDS instance `prod-db`
+- 0 with an alarm that takes an action
 
 ## Service levels: SLI, SLO and SLA
 

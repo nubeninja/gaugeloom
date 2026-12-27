@@ -70,9 +70,10 @@ Resources:
       Threshold: 42949672960.0
       ComparisonOperator: LessThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id001
+      AlarmActions:
       - Ref: PageTopic
-      OKActions: *id001
+      OKActions:
+      - Ref: PageTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -99,9 +100,10 @@ Resources:
       Threshold: 1.0
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
-      AlarmActions: &id002
+      AlarmActions:
       - Ref: PageTopic
-      OKActions: *id002
+      OKActions:
+      - Ref: PageTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -245,9 +247,10 @@ Resources:
         budget in 1 hour for a 99.9% SLO. Severity: page.'
       AlarmRule:
         Fn::Sub: ALARM("${ProdWebAlbSloBurnFastLong}") AND ALARM("${ProdWebAlbSloBurnFastShort}")
-      AlarmActions: &id003
+      AlarmActions:
       - Ref: PageTopic
-      OKActions: *id003
+      OKActions:
+      - Ref: PageTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -267,9 +270,10 @@ Resources:
       Threshold: 0.8
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id004
+      AlarmActions:
       - Ref: PageTopic
-      OKActions: *id004
+      OKActions:
+      - Ref: PageTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -297,9 +301,10 @@ Resources:
       Threshold: 1.0
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
-      AlarmActions: &id005
+      AlarmActions:
       - Ref: PageTopic
-      OKActions: *id005
+      OKActions:
+      - Ref: PageTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -329,9 +334,10 @@ Resources:
       Threshold: 0.02
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id006
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id006
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -358,9 +364,10 @@ Resources:
       Threshold: 75.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id007
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id007
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -389,9 +396,10 @@ Resources:
       Threshold: 85.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id008
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id008
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -420,9 +428,10 @@ Resources:
       Threshold: 0.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id009
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id009
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -565,9 +574,10 @@ Resources:
         budget in 6 hours for a 99.9% SLO. Severity: ticket.'
       AlarmRule:
         Fn::Sub: ALARM("${ProdWebAlbSloBurnSlowLong}") AND ALARM("${ProdWebAlbSloBurnSlowShort}")
-      AlarmActions: &id010
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id010
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -587,9 +597,10 @@ Resources:
       Threshold: 0.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id011
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id011
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -616,9 +627,10 @@ Resources:
       Threshold: 0.0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id012
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id012
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod
@@ -645,9 +657,10 @@ Resources:
       Threshold: 1.0
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
-      AlarmActions: &id013
+      AlarmActions:
       - Ref: TicketTopic
-      OKActions: *id013
+      OKActions:
+      - Ref: TicketTopic
       Tags:
       - Key: Environment
         Value: prod

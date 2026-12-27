@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import ARCHS, FIXTURES, FORMATS
+from conftest import ARCHS, FIXTURES, FORMATS, ROOT
 from gaugeloom import check, design, facts, generate, hints, inventory, observability, predicate, preview, questions
 
 
@@ -1432,3 +1432,19 @@ def test_k8s_cli_runs_without_iac(tmp_path):
     inv = json.loads(out.read_text())
     assert sum(1 for x in inv["resources"] if x["kind"] == "k8s_workload") == 3
     assert inv["source"]["kubernetes"]["workloads"] == 3
+
+
+def test_generated_yaml_has_no_aliases():
+    """CloudFormation does not support YAML aliases, so a repeated value is written out each time."""
+    from gaugeloom.generate import dump_yaml
+
+    shared = [{"Ref": "PageTopic"}]
+    text = dump_yaml({"AlarmActions": shared, "OKActions": shared})
+    assert "&id" not in text and "*id" not in text
+    assert yaml.safe_load(text) == {"AlarmActions": shared, "OKActions": shared}
+
+
+@pytest.mark.parametrize("example", ["serverless-api", "three-tier-terraform"])
+def test_shipped_alarm_files_have_no_aliases(example):
+    text = (ROOT / "skills" / "gaugeloom" / "examples" / example / "cloudwatch" / "alarms.yaml").read_text()
+    assert not [t for t in yaml.scan(text) if isinstance(t, (yaml.AliasToken, yaml.AnchorToken))]

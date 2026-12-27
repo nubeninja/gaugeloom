@@ -7,6 +7,11 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+### Fixed
+
+- Generated CloudFormation files no longer use YAML aliases (`&id001`), which CloudFormation does not support
+  according to its user guide. Repeated values are written out in full. Regenerate `alarms.yaml` to get this.
+
 ## [0.1.0-beta.5] - 2026-12-26
 
 ### Fixed

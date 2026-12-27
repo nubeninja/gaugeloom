@@ -27,7 +27,10 @@ TOPIC = {"page": "PageTopic", "ticket": "TicketTopic"}
 
 
 class _Dumper(yaml.SafeDumper):
-    pass
+    """Writes repeated values out in full: CloudFormation does not support YAML aliases."""
+
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
 
 
 SOURCE_LABEL = {

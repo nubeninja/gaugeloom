@@ -18,7 +18,16 @@ The user wants an audit, not a new design. Use the engine for every fact; do not
 2. Report from `gaugeloom-review/design.json` and `gaugeloom-review/observability-design.md`, in this order:
    - **What is there**: `existing` alarms, dashboards, log groups and signals (X-Ray, Container Insights,
      canaries, vendor agents), in a few lines.
-   - **Gaps**: resources in `coverage` that nothing watches, with the reason; journeys with no SLO.
+   - **Gaps**: read `today` on each entry of `coverage.monitored`. That list is what the design would
+     watch; only `today` says what is alarmed now. Name the resources with `none` (no alarm in this
+     IaC) and with `silent` (only alarms that notify nobody). `alarmed` means at least one alarm takes
+     an action, not that every important metric is covered; an action that only scales tells
+     nobody. Then `coverage.left_out` with its reasons, and journeys with no SLO.
+     Always report `none` and `silent` as gaps. Add "check first" to a `none` resource only when an
+     alarm in `coverage.unmatched_alarms` has the namespace of that resource type (an `AWS/RDS` alarm
+     for a database): it could not be tied to a resource. An unrelated one (`AWS/Billing`, a log
+     metric) changes nothing. An alarm that notifies through a composite alarm already counts as
+     `alarmed`.
    - **Fixes to what exists**: every item in `improvements` (alarm with no action, log group with no
      retention, missing access logs, tracing off), each with its exact change.
    - **IaC risks**: `risks` (for example an async Lambda with no DLQ).

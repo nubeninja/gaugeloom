@@ -1315,54 +1315,75 @@
    {
     "resource": "prod-orders-api",
     "kind": "apigw_rest_api",
-    "title": "API Gateway REST API"
+    "title": "API Gateway REST API",
+    "resource_id": "aws_api_gateway_rest_api.orders",
+    "today": "none"
    },
    {
     "resource": "prod-orders",
     "kind": "dynamodb_table",
-    "title": "DynamoDB table"
+    "title": "DynamoDB table",
+    "resource_id": "aws_dynamodb_table.orders",
+    "today": "none"
    },
    {
     "resource": "prod-nightly-report",
     "kind": "event_rule",
-    "title": "EventBridge rule"
+    "title": "EventBridge rule",
+    "resource_id": "aws_cloudwatch_event_rule.nightly",
+    "today": "none"
    },
    {
     "resource": "prod-create-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.create_order",
+    "today": "none"
    },
    {
     "resource": "prod-fulfil-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.fulfil_order",
+    "today": "none"
    },
    {
     "resource": "prod-get-order",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.get_order",
+    "today": "none"
    },
    {
     "resource": "prod-nightly-report",
     "kind": "lambda_function",
-    "title": "Lambda function"
+    "title": "Lambda function",
+    "resource_id": "aws_lambda_function.nightly_report",
+    "today": "none"
    },
    {
     "resource": "prod-alerts",
     "kind": "sns_topic",
-    "title": "SNS topic"
+    "title": "SNS topic",
+    "resource_id": "aws_sns_topic.alerts",
+    "today": "none"
    },
    {
     "resource": "prod-orders-dlq",
     "kind": "sqs_queue",
-    "title": "SQS queue"
+    "title": "SQS queue",
+    "resource_id": "aws_sqs_queue.orders_dlq",
+    "today": "none"
    },
    {
     "resource": "prod-orders-queue",
     "kind": "sqs_queue",
-    "title": "SQS queue"
+    "title": "SQS queue",
+    "resource_id": "aws_sqs_queue.orders",
+    "today": "none"
    }
   ],
+  "unmatched_alarms": [],
   "left_out": [
    {
     "resource": "v1",
@@ -1610,7 +1631,7 @@
  ],
  "stage": "code",
  "file_hashes": {
-  "cloudwatch/alarms.yaml": "eb94596835ba8c404173d16452e3f044f9084f52859481cc266b4208771fac39",
+  "cloudwatch/alarms.yaml": "56802dbdce54b70e305f0e7b30ed631351c32f0556fa24cf41206995838b2fe8",
   "cloudwatch/dashboard.json": "34907b7dde1de7c9c53c8a2ec41ecfc68a8830c39b5237730b0b7aac6ce30b5d",
   "prometheus/rules.yaml": "30361d86739d9895b71229ad4777269c3eb0709968a2931d684399f0e0c80a74",
   "prometheus/yace.yaml": "7bd908759f6b498ee215531d215af64948b8c93e07f4607c4f52cf2aebf65791",

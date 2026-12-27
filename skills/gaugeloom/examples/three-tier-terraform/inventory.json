@@ -163,7 +163,10 @@
    "stat": null,
    "threshold": 80,
    "comparison": null,
-   "has_actions": false
+   "has_actions": false,
+   "silent_because": [
+    "no_actions"
+   ]
   }
  ],
  "observability": {

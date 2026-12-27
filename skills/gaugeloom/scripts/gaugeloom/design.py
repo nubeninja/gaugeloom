@@ -14,6 +14,7 @@ import yaml
 
 from . import conventions, improve, predicate, questions
 from . import facts as factmod
+from .inventory import is_unresolved
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 DEFAULT_ALERT_BUDGET = 15
@@ -52,6 +53,31 @@ def _res_names(res: dict) -> dict:
     names["name"] = res["name"]
     names["kind"] = res["kind"]
     return names
+
+
+_INDEX = re.compile(r"\[[^\]]*\]")
+
+
+def _alarm_resources(alarm: dict, resources: list[dict]) -> list[dict]:
+    """The resources an existing alarm reads. Terraform references mostly drop count and for_each keys, so where
+    several instances share an address, the key named in the reference, or else the alarm's own key, picks one."""
+    targets = alarm.get("targets") or []
+    own = _INDEX.findall(alarm["id"])
+    hits = []
+    for target in targets:
+        if any(t.startswith(target + "[") for t in targets):
+            continue  # Terraform lists both main[0] and main; the exact one counts
+        key = _INDEX.findall(target)
+        same = [r for r in resources if _INDEX.sub("", r["id"]) == _INDEX.sub("", target)]
+        if len(same) > 1:
+            same = [r for r in same if _same_instance(_INDEX.findall(r["id"]), key, own)]
+        hits += same
+    return hits
+
+
+def _same_instance(res: list[str], key: list[str], own: list[str]) -> bool:
+    outer = len(res) - len(key)  # keys of the modules around the resource
+    return res[outer:] == key and res[:outer] == own[:outer]
 
 
 def _slug(text: str) -> str:
@@ -745,14 +771,35 @@ class Designer:
         return None
 
     def coverage(self, dashboards: list[dict]) -> dict:
-        """What the inventory read and what the design watches, so a reader sees nothing was skipped silently."""
+        """What the inventory read, what the design would watch, and what an alarm in the IaC covers today.
+
+        `monitored` is about the design. `today` on each entry is about now: alarmed (an alarm that takes an
+        action), silent (only alarms that notify nobody) or none."""
+        # Unsupported types count as a match: an alarm on one of them says nothing about the resources listed here.
+        known = self.inv["resources"] + (self.inv.get("unsupported") or [])
+        today: dict[str, str] = {}
+        unmatched = []
+        for a in self.inv.get("existing_alarms") or []:
+            hits = _alarm_resources(a, known)
+            for r in hits:
+                if today.get(r["id"]) != "alarmed":
+                    today[r["id"]] = "alarmed" if a.get("has_actions") else "silent"
+            if not hits:
+                name = a.get("name")
+                unmatched.append(
+                    {
+                        "name": a["id"] if not name or is_unresolved(name) else name,
+                        "namespace": a.get("namespace"),
+                        "metric": a.get("metric"),
+                    }
+                )
         watched = {d["resource_id"] for d in dashboards}
         not_monitored = self.mmap.get("not_monitored") or {}
         monitored, left_out = [], []
         for res in self.inv["resources"]:
             entry = {"resource": res["label"], "kind": res["kind"], "title": self.kind_title(res["kind"])}
             if res["id"] in watched:
-                monitored.append(entry)
+                monitored.append({**entry, "resource_id": res["id"], "today": today.get(res["id"], "none")})
                 continue
             spec = self.mmap["kinds"].get(res["kind"])
             if spec:
@@ -763,6 +810,7 @@ class Designer:
         return {
             "read": dict(self.inv.get("read") or {}),
             "monitored": monitored,
+            "unmatched_alarms": sorted(unmatched, key=lambda a: a["name"]),
             "left_out": left_out,
             "unsupported": [{"id": u["id"], "type": u["source_type"]} for u in self.inv.get("unsupported") or []],
         }

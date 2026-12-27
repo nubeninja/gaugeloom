@@ -939,29 +939,40 @@
    {
     "resource": "prod-web",
     "kind": "ecs_service",
-    "title": "ECS service"
+    "title": "ECS service",
+    "resource_id": "aws_ecs_service.web",
+    "today": "none"
    },
    {
     "resource": "prod-web-alb",
     "kind": "load_balancer",
-    "title": "Application Load Balancer"
+    "title": "Application Load Balancer",
+    "resource_id": "aws_lb.web",
+    "today": "none"
    },
    {
     "resource": "prod-db",
     "kind": "rds_instance",
-    "title": "RDS instance"
+    "title": "RDS instance",
+    "resource_id": "aws_db_instance.main",
+    "today": "silent"
    },
    {
     "resource": "prod-web-alerts",
     "kind": "sns_topic",
-    "title": "SNS topic"
+    "title": "SNS topic",
+    "resource_id": "aws_sns_topic.alerts",
+    "today": "none"
    },
    {
     "resource": "prod-web-tg",
     "kind": "target_group",
-    "title": "Target group"
+    "title": "Target group",
+    "resource_id": "aws_lb_target_group.web",
+    "today": "none"
    }
   ],
+  "unmatched_alarms": [],
   "left_out": [
    {
     "resource": "prod-cluster",
@@ -1210,7 +1221,7 @@
  ],
  "stage": "code",
  "file_hashes": {
-  "cloudwatch/alarms.yaml": "d1c8948af517fc124ede0c435248d8c6a57e73498d52e1226161fe92a5a3f426",
+  "cloudwatch/alarms.yaml": "450fd2e381e3b6e612496d876dace111a35cdecd1c8c8e580dc6dc98caba1f24",
   "cloudwatch/dashboard.json": "2d5c68159f94a20bec4f9ae1007a35a1d0cdda093d290521948db31a947d8d31",
   "grafana/dashboard.json": "04d5b2dcfdad645cbddc05a9699a2d2c5e49a688a708784e167b52724f6267a4",
   "iac-patch/changes.md": "a3e2e73d69c48f61383081bc3976c15fd7a89c9af2a3bd7c52fcbc6db12ade4d",

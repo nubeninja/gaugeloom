@@ -7,6 +7,25 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-27
+
+### Fixed
+
+- `/gaugeloom:review` could hide unwatched resources, because `coverage` listed what the design would
+  watch as if it were watched today. Each resource now says what it has now: an alarm that takes an
+  action, only silent alarms, or none. Alarms that could not be tied to a resource are listed too.
+- An alarm with an empty `alarm_actions` list or variable, or with its actions switched off, counted as
+  notifying someone. It is now reported as silent, and the suggested fix for a switched-off alarm
+  switches it on without replacing your own actions.
+- Metric math alarms now count for the resources they read.
+- An alarm on a target group no longer counts as an alarm on its load balancer.
+- An alarm with no action of its own is no longer called silent when a composite alarm notifies for it,
+  as in the SLO alarms gaugeloom generates.
+- Generated CloudFormation files no longer use YAML aliases (`&id001`), which CloudFormation does not support
+  according to its user guide. Repeated values are written out in full. Regenerate `alarms.yaml` to get this.
+
+There is no 0.1.0-beta.6 release; that number was skipped because its tag was pushed too early.
+
 ## [0.1.0-beta.5] - 2026-12-26
 
 ### Fixed

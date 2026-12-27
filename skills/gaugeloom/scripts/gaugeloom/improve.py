@@ -54,6 +54,37 @@ def build(designer, result: dict) -> list[dict]:
             continue
         name = a.get("name") or a["id"]
         hint = f" You already have the topic {existing_topics[0]}; you can point it there instead." if existing_topics else ""
+        if "actions_disabled" in (a.get("silent_because") or []):
+            # Listing a topic here would replace the user's own actions, so it is added only when there are none.
+            empty = "no_actions" in a["silent_because"]
+            out.append(
+                {
+                    "id": f"{_slug(name)}-enable-actions",
+                    "type": "fix_alarm",
+                    "priority": "recommended",
+                    "target": name,
+                    "where": a["id"],
+                    "attribute": "actions_enabled" + (", alarm_actions, ok_actions" if empty else ""),
+                    "before": "false" + (", with no actions listed" if empty else ""),
+                    "after": "true" + (", with the ticket topic" if empty else ""),
+                    "title": f"Alarm {name} notifies nobody",
+                    "why": "Its actions are switched off, so it changes state in the console and nobody hears about it."
+                    + (" It also lists no alarm actions." + hint if empty else " If it is muted on purpose, leave it and note why."),
+                    "change": {
+                        "cloudformation": f"# in {a['id']}.Properties\nActionsEnabled: true"
+                        + (f"\nAlarmActions:\n  - {topic_cfn}\nOKActions:\n  - {topic_cfn}" if empty else ""),
+                        "terraform": f"# in {a['id']}\nactions_enabled = true"
+                        + (f"\nalarm_actions = [{topic_tf}]\nok_actions = [{topic_tf}]" if empty else ""),
+                        "cdk": "actionsEnabled: true"
+                        + (
+                            "; then alarm.addAlarmAction(new cw_actions.SnsAction(topic)); alarm.addOkAction(new cw_actions.SnsAction(topic));"
+                            if empty
+                            else ""
+                        ),
+                    },
+                }
+            )
+            continue
         out.append(
             {
                 "id": f"{_slug(name)}-add-actions",

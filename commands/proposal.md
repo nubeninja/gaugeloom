@@ -9,8 +9,8 @@ Write a proposal from the gaugeloom design for: $ARGUMENTS
    and `observability-design.md`; if not, offer `/gaugeloom:quick` or `/gaugeloom:design` first.
 2. Write `<output folder>/proposal.md`, at most one page, for the audience given (default: team).
    Every number and name comes from `design.json`; invent nothing and add no metric that is not there.
-   - **Why**: the current state in two or three lines (existing alarms, gaps from `coverage`, top
-     `risks`).
+   - **Why**: the current state in two or three lines (existing alarms, gaps from `today` in
+     `coverage.monitored`, top `risks`).
    - **What changes**: alerts by severity (page, ticket), journeys and their SLO targets, dashboards,
      and the alert budget with what it held back.
    - **Cost**: CloudWatch alarm and dashboard counts, and each Tier 2 custom metric with its cost

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import ARCHS, FIXTURES, FORMATS
+from conftest import ARCHS, FIXTURES, FORMATS, ROOT
 from gaugeloom import check, design, facts, generate, hints, inventory, observability, predicate, preview, questions
 
 
@@ -902,6 +902,317 @@ def test_coverage_explains_every_resource_left_out(tmp_path):
     assert order == sorted(order, key=[g["id"] for g in d["groups"]].index)  # edge first, network last
 
 
+# ---- the monitoring that exists today: silent alarms and unwatched resources ----
+
+TOPIC = "arn:aws:sns:eu-west-1:123456789012:alerts"
+
+
+def _tf_alarm_inv(tmp_path, values=None, exprs=None, unknown=None, edit=None):
+    """The three-tier Terraform plan with its one alarm (prod-db-cpu) changed."""
+    plan = json.loads((FIXTURES / "three-tier" / "terraform.plan.json").read_text())
+    planned = plan["planned_values"]["root_module"]["resources"]
+    config = plan["configuration"]["root_module"]["resources"]
+    alarm = next(r for r in planned if r["type"] == "aws_cloudwatch_metric_alarm")
+    alarm["values"].update(values or {})
+    next(r for r in config if r["address"] == alarm["address"])["expressions"].update(exprs or {})
+    change = next(rc for rc in plan["resource_changes"] if rc["address"] == alarm["address"])["change"]
+    change["after_unknown"].update(unknown or {})
+    if edit:
+        edit(planned, config, alarm)
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan))
+    return inventory.build_inventory([path])
+
+
+def _cfn_alarm_inv(tmp_path, params=None, **props):
+    """The three-tier CloudFormation template as JSON, with its one alarm changed."""
+    cfn = inventory.load_cfn_file(FIXTURES / "three-tier" / "cloudformation.yaml")
+    cfn["Resources"]["DbCpuAlarm"]["Properties"].update(props)
+    cfn.setdefault("Parameters", {}).update(params or {})
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(cfn))
+    return inventory.build_inventory([path])
+
+
+def _today(inv):
+    cov = design.design(inv, answers_for("three-tier"))["coverage"]
+    return {x["resource"]: x["today"] for x in cov["monitored"]}, cov["unmatched_alarms"]
+
+
+VAR_REF = {"alarm_actions": {"references": ["var.alarm_topics"]}}
+
+
+@pytest.mark.parametrize(
+    "values, exprs",
+    [
+        ({"alarm_actions": []}, {"alarm_actions": {"constant_value": []}}),
+        ({"alarm_actions": []}, VAR_REF),  # the variable is empty
+        ({"alarm_actions": None}, VAR_REF),
+        ({"alarm_actions": [TOPIC], "actions_enabled": False}, VAR_REF),
+    ],
+    ids=["empty list", "empty variable", "null variable", "actions switched off"],
+)
+def test_terraform_alarm_that_notifies_nobody_is_silent(values, exprs, tmp_path):
+    inv = _tf_alarm_inv(tmp_path, values, exprs)
+    assert inv["existing_alarms"][0]["has_actions"] is False
+    assert any("notify nobody" in s for s in observability.summary(inv))
+
+
+@pytest.mark.parametrize(
+    "values, unknown",
+    [({"alarm_actions": [TOPIC]}, {}), ({}, {"alarm_actions": True}), ({"alarm_actions": [None]}, {"alarm_actions": [True]})],
+    ids=["known topic", "new topic, attribute left out", "new topic, null element"],
+)
+def test_terraform_alarm_with_a_topic_is_not_silent(values, unknown, tmp_path):
+    exprs = {"alarm_actions": {"references": ["aws_sns_topic.alerts.arn", "aws_sns_topic.alerts"]}}
+    assert _tf_alarm_inv(tmp_path, values, exprs, unknown)["existing_alarms"][0]["has_actions"] is True
+
+
+@pytest.mark.parametrize(
+    "params, props",
+    [
+        ({"Topic": {"Type": "String", "Default": ""}}, {"AlarmActions": [{"Ref": "Topic"}]}),
+        ({"Topics": {"Type": "CommaDelimitedList", "Default": ""}}, {"AlarmActions": {"Ref": "Topics"}}),
+        ({}, {"AlarmActions": [{"Ref": "AWS::NoValue"}]}),
+        ({}, {"AlarmActions": [TOPIC], "ActionsEnabled": False}),
+        ({}, {"AlarmActions": [TOPIC], "ActionsEnabled": "false"}),
+    ],
+    ids=["empty parameter", "empty list parameter", "no value", "actions switched off", "switched off as text"],
+)
+def test_cloudformation_alarm_that_notifies_nobody_is_silent(params, props, tmp_path):
+    assert _cfn_alarm_inv(tmp_path, params, **props)["existing_alarms"][0]["has_actions"] is False
+
+
+@pytest.mark.parametrize("action", [TOPIC, {"Ref": "AlertsTopic"}, {"Fn::ImportValue": "alerts-topic"}])
+def test_cloudformation_alarm_with_a_topic_is_not_silent(action, tmp_path):
+    assert _cfn_alarm_inv(tmp_path, AlarmActions=[action])["existing_alarms"][0]["has_actions"] is True
+
+
+def test_alarm_action_behind_a_condition_is_called_out(tmp_path):
+    action = {"Fn::If": ["HasTopic", TOPIC, {"Ref": "AWS::NoValue"}]}
+    inv = _cfn_alarm_inv(tmp_path, AlarmActions=[action])
+    assert any("DbCpuAlarm" in w and "condition" in w for w in inv["warnings"])
+
+
+def test_switched_off_alarm_is_fixed_by_switching_it_on(tmp_path):
+    def fix(values):
+        d = design.design(_tf_alarm_inv(tmp_path, values), answers_for("three-tier"))
+        return next(i for i in d["improvements"] if i["type"] == "fix_alarm")
+
+    off = fix({"alarm_actions": [TOPIC], "actions_enabled": False})
+    assert "actions_enabled = true" in off["change"]["terraform"] and "ActionsEnabled: true" in off["change"]["cloudformation"]
+    assert "alarm_actions" not in off["change"]["terraform"]  # it would replace the user's own topic
+    assert "switched off" in off["why"]
+    both = fix({"alarm_actions": [], "actions_enabled": False})["change"]["terraform"]
+    assert "actions_enabled = true" in both and "alarm_actions = [" in both
+
+
+def test_coverage_says_what_is_alarmed_today(tmp_path):
+    def drop(planned, config, alarm):
+        planned.remove(alarm)
+
+    silent, _ = _today(_tf_alarm_inv(tmp_path))
+    assert silent.pop("prod-db") == "silent" and set(silent.values()) == {"none"}
+    assert _today(_tf_alarm_inv(tmp_path, {"alarm_actions": [TOPIC]}))[0]["prod-db"] == "alarmed"
+    assert set(_today(_tf_alarm_inv(tmp_path, edit=drop))[0].values()) == {"none"}
+
+
+def test_a_silent_alarm_does_not_hide_one_that_notifies(tmp_path):
+    def add(planned, config, alarm):
+        twin = copy.deepcopy(alarm)
+        twin["address"] = "aws_cloudwatch_metric_alarm.a_first"
+        twin["values"]["alarm_actions"] = [TOPIC]
+        planned.insert(0, twin)
+        config.append({**next(c for c in config if c["address"] == alarm["address"]), "address": twin["address"]})
+
+    assert _today(_tf_alarm_inv(tmp_path, edit=add))[0]["prod-db"] == "alarmed"
+
+
+def test_alarm_that_matches_no_resource_is_listed_not_dropped(tmp_path):
+    literal = {"dimensions": {"constant_value": {"DBInstanceIdentifier": "prod-db"}}}
+    assert _today(_tf_alarm_inv(tmp_path, exprs=literal))[1] == [
+        {"name": "prod-db-cpu", "namespace": "AWS/RDS", "metric": "CPUUtilization"}
+    ]
+    assert _today(_tf_alarm_inv(tmp_path))[1] == []
+
+
+def test_unrelated_alarm_does_not_explain_a_gap_away(tmp_path):
+    billing = {"namespace": "AWS/Billing", "metric_name": "EstimatedCharges", "dimensions": {}, "alarm_actions": [TOPIC]}
+    inv = _tf_alarm_inv(tmp_path, billing, {"dimensions": {}})
+    today, unmatched = _today(inv)
+    assert today["prod-db"] == "none" and [a["namespace"] for a in unmatched] == ["AWS/Billing"]
+    text = generate.report(design.design(inv, answers_for("three-tier")), design.load_map())
+    assert "`prod-db-cpu` (AWS/Billing EstimatedCharges)" in text
+
+
+def test_alarm_on_an_unsupported_resource_is_not_called_unmatched(tmp_path):
+    def add_cache(planned, config, alarm):
+        planned.append(
+            {"address": "aws_elasticache_cluster.c[0]", "mode": "managed", "type": "aws_elasticache_cluster", "name": "c", "values": {}}
+        )
+
+    refs = {
+        "dimensions": {
+            "references": ["aws_elasticache_cluster.c[0].cluster_id", "aws_elasticache_cluster.c[0]", "aws_elasticache_cluster.c"]
+        }
+    }
+    inv = _tf_alarm_inv(tmp_path, exprs=refs, edit=add_cache)
+    assert [u["id"] for u in inv["unsupported"]] == ["aws_elasticache_cluster.c[0]"]
+    assert _today(inv)[1] == []
+
+
+def test_unmatched_alarm_without_a_known_name_shows_its_id(tmp_path):
+    inv = _cfn_alarm_inv(tmp_path, AlarmName={"Fn::Sub": "${AWS::StackName}-cpu"}, Dimensions=[])
+    assert [a["name"] for a in _today(inv)[1]] == ["DbCpuAlarm"]
+
+
+def test_alarm_in_one_module_instance_does_not_cover_the_other():
+    dbs = [{"id": f'module.db["{k}"].aws_db_instance.main[0]'} for k in "ab"]
+    alarm = {"id": 'module.db["a"].aws_cloudwatch_metric_alarm.cpu[0]', "targets": ["module.db.aws_db_instance.main"]}
+    assert design._alarm_resources(alarm, dbs) == dbs[:1]
+    named = {**alarm, "targets": ["module.db.aws_db_instance.main[0]", "module.db.aws_db_instance.main"]}
+    assert design._alarm_resources(named, dbs) == dbs[:1]
+
+
+def test_metric_math_alarm_counts_for_the_resources_it_reads(tmp_path):
+    refs = {"references": ["aws_db_instance.main.identifier", "aws_db_instance.main"]}
+    math = {"dimensions": {}, "metric_query": [{"id": {"constant_value": "m1"}, "metric": [{"dimensions": refs}]}]}
+    assert _today(_tf_alarm_inv(tmp_path, {"alarm_actions": [TOPIC]}, math))[0]["prod-db"] == "alarmed"
+    stat = {"Metric": {"Dimensions": [{"Name": "DBInstanceIdentifier", "Value": {"Ref": "Db"}}]}}
+    inv = _cfn_alarm_inv(tmp_path, AlarmActions=[TOPIC], Dimensions=[], Metrics=[{"Id": "m1", "MetricStat": stat}])
+    assert _today(inv)[0]["prod-db"] == "alarmed"
+
+
+def test_target_group_alarm_does_not_cover_its_load_balancer(tmp_path):
+    lb, tg = "aws_lb.web", "aws_lb_target_group.web"
+    values = {"namespace": "AWS/ApplicationELB", "metric_name": "TargetResponseTime", "alarm_actions": [TOPIC]}
+    both = {"dimensions": {"references": [f"{lb}.arn_suffix", lb, f"{tg}.arn_suffix", tg]}}
+    today, _ = _today(_tf_alarm_inv(tmp_path, values, both))
+    assert (today["prod-web-tg"], today["prod-web-alb"]) == ("alarmed", "none")
+    today, _ = _today(_tf_alarm_inv(tmp_path, values, {"dimensions": {"references": [f"{lb}.arn_suffix", lb]}}))
+    assert (today["prod-web-tg"], today["prod-web-alb"]) == ("none", "alarmed")
+
+
+COMPOSITE_RULES = {
+    "by name": ('ALARM("prod-db-cpu") AND ALARM("other")', True),
+    "by name, no quotes": ("ALARM(prod-db-cpu)", True),
+    "by ARN": ('ALARM("arn:aws:cloudwatch:eu-west-1:123456789012:alarm:prod-db-cpu")', True),
+    "another alarm": ('ALARM("prod-db-cpu-2")', False),
+    "only mutes": ('ALARM("other") AND NOT ALARM("prod-db-cpu")', False),
+    "only mutes, in a group": ('ALARM("other") AND NOT (ALARM("prod-db-cpu") OR ALARM("x"))', False),
+    "waits for OK": ('ALARM("other") AND OK("prod-db-cpu")', False),
+}
+
+
+def _tf_composite(rule, actions=(TOPIC,), refs=(), name="parent", **values):
+    def add(planned, config, alarm):
+        addr = f"aws_cloudwatch_composite_alarm.{name}"
+        base = {"address": addr, "mode": "managed", "type": "aws_cloudwatch_composite_alarm", "name": name}
+        known = {"alarm_name": name, "alarm_actions": list(actions), **({"alarm_rule": rule} if rule else {}), **values}
+        planned.append({**base, "values": known})
+        config.append({**base, "expressions": {"alarm_rule": {"references": list(refs)}}})
+
+    return add
+
+
+@pytest.mark.parametrize("rule, notifies", COMPOSITE_RULES.values(), ids=COMPOSITE_RULES)
+def test_child_of_a_notifying_composite_alarm_is_not_silent(rule, notifies, tmp_path):
+    inv = _tf_alarm_inv(tmp_path, edit=_tf_composite(rule))
+    assert inv["existing_alarms"][0]["has_actions"] is notifies
+    d = design.design(inv, answers_for("three-tier"))
+    assert [i["type"] for i in d["improvements"]].count("fix_alarm") == (0 if notifies else 1)
+    assert _today(inv)[0]["prod-db"] == ("alarmed" if notifies else "silent")
+
+
+def test_composite_alarm_that_notifies_nobody_does_not_help_its_children(tmp_path):
+    rule = 'ALARM("prod-db-cpu")'
+    for edit in (_tf_composite(rule, actions=()), _tf_composite(rule, actions_enabled=False)):
+        assert _tf_alarm_inv(tmp_path, edit=edit)["existing_alarms"][0]["has_actions"] is False
+
+
+def test_composite_alarm_reached_through_another_composite(tmp_path):
+    def add(*a):
+        _tf_composite('ALARM("prod-db-cpu")', actions=(), name="middle")(*a)
+        _tf_composite('ALARM("middle")', name="top")(*a)
+
+    assert _tf_alarm_inv(tmp_path, edit=add)["existing_alarms"][0]["has_actions"] is True
+
+
+def test_composite_rule_not_known_before_apply_uses_its_references(tmp_path):
+    def add(planned, config, alarm):
+        _tf_composite(None, refs=[f"{alarm['address']}.arn", alarm["address"]])(planned, config, alarm)
+
+    inv = _tf_alarm_inv(tmp_path, edit=add)
+    assert inv["existing_alarms"][0]["has_actions"] is True
+    assert any("parent" in w and "rule" in w for w in inv["warnings"])
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"Fn::Sub": 'ALARM("${DbCpuAlarm}")'},
+        {"Fn::Join": ["", ['ALARM("', {"Fn::GetAtt": ["DbCpuAlarm", "Arn"]}, '")']]},  # what CDK writes
+        'ALARM("prod-db-cpu")',
+    ],
+    ids=["sub", "cdk join", "name"],
+)
+def test_cloudformation_child_of_a_composite_alarm_is_not_silent(rule, tmp_path):
+    cfn = inventory.load_cfn_file(FIXTURES / "three-tier" / "cloudformation.yaml")
+    props = {"AlarmName": "parent", "AlarmRule": rule, "AlarmActions": [TOPIC]}
+    cfn["Resources"]["Parent"] = {"Type": "AWS::CloudWatch::CompositeAlarm", "Properties": props}
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(cfn))
+    assert inventory.build_inventory([path])["existing_alarms"][0]["has_actions"] is True
+    props["AlarmRule"] = {"Fn::Sub": 'ALARM("x") AND NOT ALARM("${DbCpuAlarm}")'}
+    path.write_text(json.dumps(cfn))
+    assert inventory.build_inventory([path])["existing_alarms"][0]["has_actions"] is False
+
+
+def test_generated_slo_alarms_are_not_reported_as_silent(tmp_path):
+    d = design.design(inv_for("serverless-api"), answers_for("serverless-api"))
+    path = tmp_path / "alarms.json"
+    path.write_text(json.dumps(generate.cloudwatch_alarms(d)))
+    alarms = inventory.build_inventory([path])["existing_alarms"]
+    children = [a for a in alarms if a["name"].endswith(("-long", "-short"))]
+    assert children and all(a["has_actions"] for a in children)
+
+
+@pytest.mark.parametrize(
+    "db_ids, alarm_id, ref, alarmed",
+    [
+        (["main[0]"], "db", "main", {"main[0]"}),  # count = var.enabled ? 1 : 0
+        (["main[0]", "main[1]"], "db", "main[0]", {"main[0]"}),  # one instance named: the other is still a gap
+        (['main["a"]', 'main["b"]'], 'db["a"]', "main", {'main["a"]'}),  # for_each, alarm only for "a"
+    ],
+)
+def test_coverage_matches_alarms_to_counted_resources(db_ids, alarm_id, ref, alarmed, tmp_path):
+    def expand(planned, config, alarm):
+        db = next(r for r in planned if r["address"] == "aws_db_instance.main")
+        planned.remove(db)
+        for i in db_ids:
+            planned.append({**copy.deepcopy(db), "address": f"aws_db_instance.{i}"})
+        cfg = next(c for c in config if c["address"] == alarm["address"])
+        cfg["address"] = "aws_cloudwatch_metric_alarm.db"
+        cfg["expressions"]["dimensions"] = {
+            "references": [f"aws_db_instance.{ref}.identifier", f"aws_db_instance.{ref}", "aws_db_instance.main"]
+        }
+        alarm["address"] = f"aws_cloudwatch_metric_alarm.{alarm_id}"
+
+    inv = _tf_alarm_inv(tmp_path, {"alarm_actions": [TOPIC]}, edit=expand)
+    cov = design.design(inv, answers_for("three-tier"))["coverage"]
+    got = {x["resource_id"] for x in cov["monitored"] if x["kind"] == "rds_instance" and x["today"] == "alarmed"}
+    assert got == {f"aws_db_instance.{i}" for i in alarmed}
+
+
+def test_report_separates_todays_alarms_from_the_design(tmp_path):
+    text = generate.report(design.design(_tf_alarm_inv(tmp_path), answers_for("three-tier")), design.load_map())
+    cov = text.split("## Coverage")[1].split("\n## ")[0]
+    assert "Today, before this design" in cov
+    assert "only silent alarms: RDS instance `prod-db`" in cov
+    assert "`prod-web-alb`" in cov.split("no alarm in this IaC:")[1]
+    assert cov.index("Watched through its services") < cov.index("Today, before this design")  # two lists, not one
+
+
 def test_preview_groups_by_purpose_and_shows_what_exists(tmp_path):
     mmap = design.load_map()
     d = design.design(_eks_aurora(tmp_path), answers_for("three-tier"), mmap)
@@ -1432,3 +1743,19 @@ def test_k8s_cli_runs_without_iac(tmp_path):
     inv = json.loads(out.read_text())
     assert sum(1 for x in inv["resources"] if x["kind"] == "k8s_workload") == 3
     assert inv["source"]["kubernetes"]["workloads"] == 3
+
+
+def test_generated_yaml_has_no_aliases():
+    """CloudFormation does not support YAML aliases, so a repeated value is written out each time."""
+    from gaugeloom.generate import dump_yaml
+
+    shared = [{"Ref": "PageTopic"}]
+    text = dump_yaml({"AlarmActions": shared, "OKActions": shared})
+    assert "&id" not in text and "*id" not in text
+    assert yaml.safe_load(text) == {"AlarmActions": shared, "OKActions": shared}
+
+
+@pytest.mark.parametrize("example", ["serverless-api", "three-tier-terraform"])
+def test_shipped_alarm_files_have_no_aliases(example):
+    text = (ROOT / "skills" / "gaugeloom" / "examples" / example / "cloudwatch" / "alarms.yaml").read_text()
+    assert not [t for t in yaml.scan(text) if isinstance(t, (yaml.AliasToken, yaml.AnchorToken))]

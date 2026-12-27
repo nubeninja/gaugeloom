@@ -27,7 +27,10 @@ TOPIC = {"page": "PageTopic", "ticket": "TicketTopic"}
 
 
 class _Dumper(yaml.SafeDumper):
-    pass
+    """Writes repeated values out in full: CloudFormation does not support YAML aliases."""
+
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
 
 
 SOURCE_LABEL = {
@@ -817,7 +820,7 @@ def report(design: dict, mmap: dict) -> str:
         read = cov.get("read") or {}
         w("## Coverage\n")
         w(
-            f"Read {read.get('total', 0)} resources from the IaC: {len(cov.get('monitored') or [])} watched, "
+            f"Read {read.get('total', 0)} resources from the IaC: {len(cov.get('monitored') or [])} watched by this design, "
             f"{len(cov.get('left_out') or [])} read but not watched (reasons below), {len(cov.get('unsupported') or [])} of a type gaugeloom "
             f"does not know yet, {read.get('wiring', 0)} that only wire others together (routes, subscriptions, add-ons), "
             f"{read.get('no_metrics', 0)} with no metrics of their own (IAM, networking, policies) and {read.get('observability', 0)} "
@@ -827,6 +830,26 @@ def report(design: dict, mmap: dict) -> str:
             w(f"- {item['title']} `{item['resource']}`: {item['why']}")
         for u in cov.get("unsupported") or []:
             w(f"- `{u['id']}` ({u['type']}): not in the metric map yet.")
+        w("")
+        now: dict[str, list[str]] = {"alarmed": [], "silent": [], "none": []}
+        for item in cov.get("monitored") or []:
+            now[item["today"]].append(f"{item['title']} `{item['resource']}`")
+        w("Today, before this design, of the resources it watches:\n")
+        for state, words in (
+            ("none", "no alarm in this IaC"),
+            ("silent", "only silent alarms"),
+            ("alarmed", "an alarm that takes an action"),
+        ):
+            w(f"- {len(now[state])} with {words}" + (f": {', '.join(now[state])}" if now[state] else ""))
+        if cov.get("unmatched_alarms"):
+            w(
+                f"- {len(cov['unmatched_alarms'])} alarm(s) could not be tied to a resource: "
+                + ", ".join(
+                    f"`{a['name']}` ({' '.join(str(x) for x in (a['namespace'], a['metric']) if x) or 'metric math'})"
+                    for a in cov["unmatched_alarms"]
+                )
+                + ". If one watches a resource listed above as having no alarm, that gap is smaller than it looks."
+            )
         w("")
 
     sl = design.get("service_levels") or {}

@@ -7,6 +7,8 @@ section below as its GitHub release notes; see [docs/RELEASING.md](docs/RELEASIN
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-27
+
 ### Fixed
 
 - `/gaugeloom:review` could hide unwatched resources, because `coverage` listed what the design would
